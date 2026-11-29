@@ -57,6 +57,12 @@ function Invoke-LiteCompose {
     if ($LASTEXITCODE -ne 0) { throw ('Docker Compose failed: ' + ($args -join ' ')) }
 }
 
+function Test-LiteImage([string]$image) {
+    $ErrorActionPreference = 'Continue'
+    docker image inspect $image 2>$null | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+
 try {
     if ($Lan) {
         if (!$LanIp) {
@@ -105,12 +111,10 @@ try {
     $resolved = Invoke-LiteCompose config --format json | ConvertFrom-Json
     foreach ($service in @('api', 'web')) {
         $image = $resolved.services.$service.image
-        docker image inspect $image *> $null
-        if ($Rebuild -or $LASTEXITCODE -ne 0) { Invoke-LiteCompose build $service }
+        if ($Rebuild -or !(Test-LiteImage $image)) { Invoke-LiteCompose build $service }
     }
     foreach ($image in @('mysql:8.0') + $(if ($Lan) { @('caddy:2') })) {
-        docker image inspect $image *> $null
-        if ($LASTEXITCODE -ne 0) {
+        if (!(Test-LiteImage $image)) {
             docker pull $image
             if ($LASTEXITCODE -ne 0) { throw "Unable to pull $image." }
         }
