@@ -37,8 +37,8 @@ if (!(Test-Path -LiteralPath $envFile)) {
         'RENTFLOW_LITE_DEMO=1'
         'RENTFLOW_LITE_DB_NAME=rentflow_v10_demo'
         'RENTFLOW_LITE_NODE_ENV=development'
-        'RENTFLOW_LITE_API_IMAGE=rentflow-api:lite-v11'
-        'RENTFLOW_LITE_WEB_IMAGE=rentflow-web:lite-v11'
+        'RENTFLOW_LITE_API_IMAGE=rentflow-api:lite-v12'
+        'RENTFLOW_LITE_WEB_IMAGE=rentflow-web:lite-v12'
     )
     $file = [IO.File]::Open($envFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     try {

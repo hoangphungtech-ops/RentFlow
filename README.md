@@ -7,7 +7,7 @@ RentFlow quản lý phòng trọ, người ở, hợp đồng, bàn giao, điệ
 Mở Docker Desktop ở chế độ Linux containers và chạy trên PowerShell:
 
 ```powershell
-git clone --single-branch -b feat/phung-rentflow-production-v11 https://github.com/hoangphungtech-ops/RentFlow.git
+git clone --single-branch -b feat/phung-rentflow-v12 https://github.com/hoangphungtech-ops/RentFlow.git
 cd RentFlow
 .\RUN-RENTFLOW.ps1 -Mode Lite -Lan
 ```
