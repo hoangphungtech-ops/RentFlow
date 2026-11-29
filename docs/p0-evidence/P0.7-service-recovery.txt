@@ -1,0 +1,11 @@
+﻿P0.7 - SERVICE RECOVERY TEST
+Date: 2026-11-29
+
+PASS - MySQL healthy
+PASS - API healthy after restart
+PASS - Web healthy after restart
+PASS - Web HTTP status 200
+PASS - API health status 200
+PASS - Database persistence evidence verified
+
+RESULT: P0.7 PASS

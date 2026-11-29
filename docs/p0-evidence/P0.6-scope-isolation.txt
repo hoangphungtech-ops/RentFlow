@@ -1,0 +1,9 @@
+﻿P0.6 - PROPERTY DATA ISOLATION
+Date: 2026-11-29
+
+PASS - Manager Minh only sees Khu tro Minh
+PASS - Manager An only sees Khu tro An
+PASS - No cross-property access
+PASS - Admin/Manager API authorization
+
+RESULT: P0.6 PASS
