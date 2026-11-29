@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Action, api, field, vnd } from './shared'
 import type { Overview } from './quan-ly/dashboard'
+import { matchesVietnameseSearch } from './vietnamese-search'
 
 type Booking = {id:string;status:string;kind:string;note:string;visitDate:string|null;room:{roomCode:string;property:{name:string;address:string}}}
 type Room = {id:string;roomCode:string;baseRentPrice:string;maxOccupants:number;status:string;listingTitle?:string|null;floorArea:number|null;listingStatus?:string;amenities:string|null;property:{name:string;address:string};images:{id:string;alt:string;isPrimary:boolean}[]}
@@ -27,7 +28,7 @@ export function PortalSection({tab,role,overview,refresh,navigate}:{tab:string;r
     if (['Yêu cầu của tôi', 'Phản hồi', 'Trao đổi', 'Yêu cầu thuê', 'Bảo trì', 'Đăng phòng'].includes(tab)) void load()
   }, [tab])
   const feedback = <>{busy && <p role="status">Đang tải…</p>}{message && <p role="alert" className="error">{message}</p>}</>
-  if (tab==='Tìm phòng' && role==='user') return <RoomGallery onRequests={() => navigate('Yêu cầu của tôi')} />
+  if (role==='user' && ['Tìm phòng', 'Yêu thích'].includes(tab)) return <RoomGallery account={overview.actor.email} savedOnly={tab === 'Yêu thích'} onRequests={() => navigate('Yêu cầu của tôi')} />
   if (role === 'user' && ['Yêu cầu của tôi', 'Phản hồi', 'Trao đổi'].includes(tab)) {
     const account = data as AppData | undefined
     const bookings = account?.bookings ?? []
@@ -150,7 +151,7 @@ function ListingPhotos({ room }: { room: Room }) {
   </div>
 }
 
-function ListingPhoto({ roomId, photo }: { roomId: string; photo: Room['images'][number] }) {
+export function ListingPhoto({ roomId, photo }: { roomId: string; photo: Room['images'][number] }) {
   const [src, setSrc] = useState('')
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -168,7 +169,7 @@ function ListingPhoto({ roomId, photo }: { roomId: string; photo: Room['images']
     return () => { request.abort(); if (url) URL.revokeObjectURL(url) }
   }, [roomId, photo.id])
   if (!src) return <p role={failed ? 'alert' : 'status'}>{failed ? 'Không tải được ảnh phòng.' : 'Đang tải ảnh…'}</p>
-  return <img src={src} alt={photo.alt || 'Ảnh phòng'} />
+  return <img src={src} loading="lazy" decoding="async" alt={photo.alt || 'Ảnh phòng'} />
 }
 
 const dateLabel = (value: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(value))
@@ -199,16 +200,30 @@ function BookingThread({ booking }: { booking: Booking }) {
   </section>
 }
 
-function RoomGallery({ onRequests }: { onRequests: () => void }) {
+function RoomGallery({ onRequests, account, savedOnly }: { onRequests: () => void; account: string; savedOnly: boolean }) {
   const [rooms, setRooms] = useState<Room[]>()
   const [search, setSearch] = useState('')
   const [area, setArea] = useState('')
   const [max, setMax] = useState('')
   const [status, setStatus] = useState('')
+  const [minimum, setMinimum] = useState('')
+  const [occupants, setOccupants] = useState('')
+  const [floor, setFloor] = useState('')
+  const [amenity, setAmenity] = useState('')
+  const [sort, setSort] = useState('')
+  const [saved, setSaved] = useState<string[]>([])
+  const [compare, setCompare] = useState<string[]>([])
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<{ room: Room; mode: 'photos' | 'request' }>()
   const [submitted, setSubmitted] = useState(false)
   const modal = useRef<HTMLDialogElement>(null)
+  const favoriteKey = 'rentflow:favorites:' + account
+  useEffect(() => {
+    try {
+      const value: unknown = JSON.parse(localStorage.getItem(favoriteKey) ?? '[]')
+      if (Array.isArray(value)) setSaved(value.filter(item => typeof item === 'string'))
+    } catch { setSaved([]) }
+  }, [favoriteKey])
   useEffect(() => {
     let active = true
     void api<Room[]>('v10/listings?catalogue=1').then(result => { if (active) setRooms(result) }).catch(failure => { if (active) setError(failure.message) })
@@ -217,14 +232,27 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
   useEffect(() => {
     if (selected && !modal.current?.open) modal.current?.showModal()
   }, [selected])
-  const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd')
   const title = (room: Room) => room.listingTitle ?? (room.roomCode + ' · ' + room.property.name)
   const district = (address: string) => address.match(/Bình Thạnh|Phú Nhuận/i)?.[0] ?? 'Khu vực khác'
   const areas = [...new Set((rooms ?? []).map(room => district(room.property.address)))]
   const statusLabels: Record<string, string> = { AVAILABLE: 'Còn trống', OCCUPIED: 'Đang thuê', MAINTENANCE: 'Bảo trì' }
-  const visible = rooms?.filter(room => (!area || district(room.property.address) === area)
+  const visible = rooms?.filter(room => (!savedOnly || saved.includes(room.id)) && (!area || district(room.property.address) === area)
     && (!status || room.status === status) && (!max || Number(room.baseRentPrice) <= Number(max))
-    && fold([title(room), room.property.address, room.amenities].join(' ')).includes(fold(search.trim())))
+    && (!minimum || Number(room.baseRentPrice) >= Number(minimum))
+    && (!occupants || room.maxOccupants >= Number(occupants))
+    && (!floor || Number(room.floorArea) >= Number(floor))
+    && matchesVietnameseSearch(room.amenities ?? '', amenity)
+    && matchesVietnameseSearch([title(room), room.property.address, room.amenities].join(' '), search))
+    .sort((a, b) => sort === 'asc' ? Number(a.baseRentPrice) - Number(b.baseRentPrice)
+      : sort === 'desc' ? Number(b.baseRentPrice) - Number(a.baseRentPrice)
+      : sort === 'new' ? 0 : Number(b.status === 'AVAILABLE') - Number(a.status === 'AVAILABLE'))
+  function toggleSaved(id: string) {
+    const next = saved.includes(id) ? saved.filter(item => item !== id) : [...saved, id]
+    try {
+      localStorage.setItem(favoriteKey, JSON.stringify(next))
+      setSaved(next)
+    } catch { setError('Trình duyệt không cho phép lưu yêu thích.') }
+  }
   function open(room: Room, mode: 'photos' | 'request') {
     setSubmitted(false)
     setSelected({ room, mode })
@@ -240,10 +268,20 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
         <option value="">Mọi trạng thái</option>{Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
       <input aria-label="Giá tối đa mỗi tháng" placeholder="Giá tối đa (VNĐ)" type="number" min="0" value={max} onChange={event => setMax(event.target.value)} />
+      <input aria-label="Giá tối thiểu" placeholder="Giá tối thiểu" type="number" min="0" value={minimum} onChange={event => setMinimum(event.target.value)} />
+      <input aria-label="Diện tích tối thiểu" placeholder="Diện tích tối thiểu" type="number" min="0" value={floor} onChange={event => setFloor(event.target.value)} />
+      <input aria-label="Số người" placeholder="Số người" type="number" min="1" value={occupants} onChange={event => setOccupants(event.target.value)} />
+      <input aria-label="Tiện ích" placeholder="Tiện ích, ví dụ máy lạnh" value={amenity} onChange={event => setAmenity(event.target.value)} />
+      <select aria-label="Sắp xếp" value={sort} onChange={event => setSort(event.target.value)}><option value="">Ưu tiên còn trống</option><option value="asc">Giá tăng dần</option><option value="desc">Giá giảm dần</option><option value="new">Tin mới nhất</option></select>
     </div>
     {error && <p role="alert" className="error">{error}</p>}
     {!rooms && !error && <p role="status">Đang tải phòng…</p>}
     {visible && !visible.length && <p>Không tìm thấy phòng phù hợp.</p>}
+    {!!compare.length && <section className="card rental-compare"><h2>So sánh {compare.length}/3 phòng</h2><div className="rental-grid">
+      {rooms?.filter(room => compare.includes(room.id)).map(room => <article key={room.id}><h3>{title(room)}</h3>
+        <p>{vnd(room.baseRentPrice)}/tháng · {room.floorArea ?? '—'} m² · {room.maxOccupants} người</p>
+        <p>{room.amenities || 'Chưa công bố tiện ích.'}</p><a href={'/user/rooms/' + room.id}>Chi phí chi tiết</a>
+      </article>)}</div><button className="ghost" onClick={() => setCompare([])}>Xóa so sánh</button></section>}
     <div className="rental-grid">{visible?.map(room => <article key={room.id} className="rental-card">
       {room.images.length > 0 ? <button className="rental-cover" aria-label="Xem ảnh phòng" onClick={() => open(room, 'photos')}>
         <ListingPhoto roomId={room.id} photo={room.images[0]} />
@@ -252,9 +290,12 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
       <div className="rental-card-body">
         <div className="rental-location"><small>{room.property.address}</small><span className="rental-badge">{statusLabels[room.status] ?? room.status}</span></div>
         <h3>{title(room)}</h3>
+        <div className="renter-detail-actions"><button className="ghost" aria-pressed={saved.includes(room.id)} onClick={() => toggleSaved(room.id)}>{saved.includes(room.id) ? 'Bỏ lưu' : 'Lưu yêu thích'}</button>
+          <button className="ghost" aria-pressed={compare.includes(room.id)} disabled={compare.length === 3 && !compare.includes(room.id)} onClick={() => setCompare(compare.includes(room.id) ? compare.filter(id => id !== room.id) : [...compare, room.id])}>So sánh</button></div>
+        <p>Sức chứa {room.maxOccupants} người</p>
         <p>{room.roomCode} · {room.floorArea ?? '—'} m²{room.amenities ? ' · ' + room.amenities : ''}</p>
         <strong className="rental-price">{vnd(room.baseRentPrice)}<small>/tháng</small></strong>
-        <footer><small>{room.property.name}</small><button disabled={room.status !== 'AVAILABLE'} onClick={() => open(room, 'request')}>Gửi yêu cầu xem/đặt phòng</button></footer>
+        <footer><a href={'/user/rooms/' + room.id}>Xem chi tiết</a><button disabled={room.status !== 'AVAILABLE'} onClick={() => open(room, 'request')}>Gửi yêu cầu xem/đặt phòng</button></footer>
       </div>
     </article>)}</div>
     <dialog ref={modal} className="rental-dialog" aria-label={selected ? title(selected.room) : undefined} onClose={() => setSelected(undefined)}>

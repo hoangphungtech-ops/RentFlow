@@ -150,6 +150,10 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
   const portalLabels = { user: 'Cổng người thuê', owner: 'Cổng chủ trọ', manager: 'Cổng quản lý khu trọ', staff: 'Cổng nhân viên', accountant: 'Cổng kế toán' }
   const activePortal = portal ?? (renter ? 'user' : 'owner')
   const tabs = tabsByPortal[activePortal]
+  const renterNav = [['Tìm phòng', 'Tìm phòng'], ['Yêu thích', 'Yêu thích'], ['Yêu cầu của tôi', 'Đặt phòng của tôi'], ['Trao đổi', 'Tin nhắn'], ['Tổng quan', 'Phòng của tôi'], ['Cài đặt', 'Cá nhân']]
+  const rentalTabs = ['Tổng quan', 'Hợp đồng', 'Hóa đơn & thanh toán', 'Bảo trì']
+  const renterButtons = renterNav.map(([section, label]) =>
+    <button key={section} aria-current={tab === section || section === 'Tổng quan' && rentalTabs.includes(tab) ? 'page' : undefined} onClick={() => selectTab(section)}>{label}</button>)
   function selectTab(item: string, status = '', onlyDebt = false) {
     setRoomStatus(status)
     setDebtOnly(onlyDebt)
@@ -162,13 +166,14 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
   }
   return <>
     <div className={portal === 'user' ? 'workspace renter-workspace' : portal === 'owner' ? 'workspace owner-workspace' : portal ? 'workspace' : undefined}>
-    {portal && <PortalSidebar label={portalLabels[portal]} sections={overview ? tabs : []} active={tab} onSelect={item => selectTab(item)} />}
+    {portal && portal !== 'user' && <PortalSidebar label={portalLabels[portal]} sections={overview ? tabs : []} active={tab} onSelect={item => selectTab(item)} />}
     <div className="workspace-content">
-    <header className="mast"><Link href="/" className="brand">RentFlow</Link>{overview && <span className="workspace-user">{portal === 'user' ? 'Xin chào, ' : ''}{overview.actor.fullName}</span>}{signedIn && <button className="ghost" onClick={async () => {
+    <header className="mast"><Link href="/" className="brand">RentFlow</Link>{overview && <span className="workspace-user">{portal === 'user' ? 'Xin chào, ' : ''}{overview.actor.fullName}</span>}{portal === 'user' && overview && <button className="ghost" aria-label="Thông báo" onClick={() => selectTab('Thông báo')}>♧</button>}{signedIn && <button className="ghost" onClick={async () => {
       try { await api('logout', token, {}) }
       catch (error) { if (!(error instanceof ApiError && error.status === 401)) { setError((error as Error).message); return } }
       signOut()
     }}>Đăng xuất</button>}</header>
+    {portal === 'user' && overview && <nav className="renter-desktop-nav" aria-label="Điều hướng người thuê">{renterButtons}</nav>}
     <main className="shell">
       {!ready && <p role="status">Đang tải…</p>}
       {ready && !signedIn && !portal && <>
@@ -181,6 +186,7 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
       {error && <p className="error" role="alert">{error} <button className="ghost" onClick={() => location.reload()}>Tải lại</button></p>}
       {busy && <p role="status">Đang tải…</p>}
       {overview && <>
+        {portal === 'user' && rentalTabs.includes(tab) && <nav className="renter-subnav" aria-label="Phòng của tôi">{rentalTabs.map(item => <button key={item} className="ghost" aria-current={tab === item ? 'page' : undefined} onClick={() => selectTab(item)}>{item === 'Bảo trì' ? 'Báo sự cố' : item}</button>)}</nav>}
         {!portal && <nav aria-label="Quản lý">{tabs.map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => selectTab(item)}>{item}</button>)}</nav>}
         <h1>{portal === 'user' ? ({ 'Tìm phòng': 'Tìm phòng phù hợp', 'Yêu cầu của tôi': 'Yêu cầu đặt phòng của tôi', 'Trao đổi': 'Hộp thư trao đổi' } as Record<string, string>)[tab] ?? tab : portal === 'owner' && tab === 'Tổng quan' ? 'Tổng quan vận hành' : tab}</h1>
         {portal && portal !== 'accountant' && <PortalSection key={tab} tab={tab} role={portal === 'user' ? 'user' : 'manager'} overview={overview} refresh={refresh} navigate={selectTab} />}
@@ -338,8 +344,7 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
       </>}
     </main>
     {portal === 'user' && overview && <nav className="renter-mobile-nav" aria-label="Điều hướng nhanh người thuê">
-      {[['Tìm phòng', 'Trang chủ'], ['Hóa đơn & thanh toán', 'Hóa đơn'], ['Hợp đồng', 'Hợp đồng'], ['Bảo trì', 'Báo sự cố']].map(([section, label]) =>
-        <button key={section} aria-current={tab === section ? 'page' : undefined} onClick={() => selectTab(section)}>{label}</button>)}
+      {renterButtons}
     </nav>}
     </div>
     </div>

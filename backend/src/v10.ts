@@ -237,7 +237,22 @@ return {
   @Get('listings/:id')
   async listing(@Req() { actor }: SessionRequest, @Param('id', ParseUUIDPipe) roomId: string) {
     allow(actor, 'RENTER');
-    return found(await db.room.findFirst({ where: { id: roomId, ...openListing }, select: listingSelect }));
+    const row = found(await db.room.findFirst({
+      where: { id: roomId, listingStatus: 'PUBLISHED', bookingRequests: { none: { holdFlag: 1 } } },
+      select: { ...listingSelect, propertyId: true },
+    }));
+    const { propertyId, ...listing } = row;
+    const rates = await db.utilityRate.findMany({
+      where: { propertyId, effectiveFrom: { lte: new Date() } },
+      select: { serviceType: true, serviceName: true, unit: true, unitPrice: true },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+    });
+    const current = new Map<string, typeof rates[number]>();
+    for (const rate of rates) {
+      const key = rate.serviceType === 'SERVICE' ? rate.serviceType + ':' + rate.serviceName : rate.serviceType;
+      if (!current.has(key)) current.set(key, rate);
+    }
+    return { ...listing, rates: [...current.values()] };
   }
 
   @Get('listing-photos/:room/:photo')
