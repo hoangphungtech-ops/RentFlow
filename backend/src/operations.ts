@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { db, SessionGuard, SessionRequest } from './auth';
 import { allow, found, id, parse, period, propertyScope } from './rules';
+import { activeHold } from './order-holds';
 
 @Controller('operations')
 @UseGuards(SessionGuard)
@@ -35,7 +36,7 @@ export class OperationsController {
     };
     const [rooms, holds, pending, visits, repairs, expiring, handovers, finances] = await Promise.all([
       db.room.groupBy({ by: ['status'], where: room, _count: { _all: true } }),
-      db.bookingRequest.count({ where: { room, holdFlag: 1 } }),
+      db.bookingRequest.count({ where: { room, ...activeHold() } }),
       db.bookingRequest.count({ where: { room, status: 'PENDING' } }),
       db.bookingRequest.findMany({
         where: { room, kind: 'VIEW', status: { in: ['APPROVED', 'CONFIRMED'] }, visitDate: { gte: today, lt: tomorrow } },

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db, matchesPassword, SessionGuard, SessionRequest } from './auth';
 import { allow, atomic, audit, day, decimal, found, id, label, leaseScope, meter, money, notify, parse, period, propertyScope, requireCondition } from './rules';
 import { balance, changePayment, invoiceFor } from './finance';
+import { expireHolds } from './order-holds';
 
 @Controller()
 export class PublicController {
@@ -204,7 +205,15 @@ export class RentalController {
       const alreadyLeased = await tx.leaseTenant.count({ where: { tenantId: { in: ids }, lease: { status: { in: ['ACTIVE', 'EXPIRED'] } } } });
       requireCondition(alreadyLeased === 0, 'Người thuê đã thuộc hợp đồng đang hiệu lực');
       requireCondition(count === ids.length, 'Người ở phải thuộc cùng khu trọ');
-      const lease = await tx.lease.create({ data: { ...data, roomId, status: 'DRAFT', tenants: { create: ids.map(tenantId => ({ tenantId, representative: tenantId === representative })) } } });
+      await expireHolds(tx, actor, { roomId });
+      const booking = await tx.bookingRequest.findFirst({ where: { roomId, holdFlag: 1 }, include: { deposit: true } });
+      if (booking) {
+        const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: representative }, select: { userId: true } });
+        requireCondition(booking.status === 'CONFIRMED' && booking.userId === tenant.userId, 'Phòng đang giữ cho yêu cầu thuê khác');
+        requireCondition(booking.deposit ? booking.deposit.status === 'CONFIRMED' && booking.deposit.amount.eq(data.depositAgreed) :
+          data.depositAgreed === 0, 'Cần khoản cọc của yêu cầu thuê đã đối soát và khớp thỏa thuận');
+      }
+      const lease = await tx.lease.create({ data: { ...data, roomId, bookingId: booking?.id, status: 'DRAFT', tenants: { create: ids.map(tenantId => ({ tenantId, representative: tenantId === representative })) } } });
       await audit(tx, actor, 'LEASE_CREATED', lease.id);
       return lease;
     });
@@ -219,13 +228,22 @@ export class RentalController {
       requireCondition(lease._count.tenants > 0 && lease._count.tenants <= lease.room.maxOccupants, 'Danh sách người ở vượt sức chứa hoặc còn thiếu');
       const existing = await tx.lease.count({ where: { roomId: lease.roomId, status: { in: ['ACTIVE', 'EXPIRED'] } } });
       requireCondition(!existing && lease.room.status === 'AVAILABLE', 'Phòng đang thuê hoặc bảo trì');
-      const held = await tx.bookingRequest.findFirst({ where: { roomId: lease.roomId, holdFlag: 1 } });
+      await expireHolds(tx, actor, { roomId: lease.roomId });
+      const held = await tx.bookingRequest.findFirst({ where: { roomId: lease.roomId, holdFlag: 1 }, include: { deposit: true } });
+      requireCondition(!lease.bookingId || lease.bookingId === held?.id, 'Yêu cầu giữ phòng gắn với hợp đồng đã hết hiệu lực');
+      let depositReceived = lease.depositReceived;
       if (held) {
         requireCondition(held.status === 'CONFIRMED' && lease.tenants.some(link => link.tenant.userId === held.userId && link.representative), 'Phòng đã được giữ cho người thuê khác hoặc yêu cầu chưa được xác nhận.');
+        if (held.deposit) {
+          requireCondition(held.deposit.status === 'CONFIRMED' && held.deposit.amount.eq(lease.depositAgreed) && depositReceived.eq(0), 'Khoản cọc chưa đủ điều kiện chuyển sang hợp đồng');
+          await tx.orderDeposit.update({ where: { bookingId: held.id }, data: { status: 'APPLIED', appliedLeaseId: leaseId } });
+          depositReceived = held.deposit.amount;
+          await audit(tx, actor, 'ORDER_DEPOSIT_APPLIED', held.id, leaseId);
+        } else requireCondition(lease.depositAgreed.eq(0), 'Cần đối soát cọc trước khi kích hoạt hợp đồng');
         await tx.bookingRequest.update({ where: { id: held.id }, data: { holdFlag: null } });
       }
       await tx.room.update({ where: { id: lease.roomId }, data: { status: 'OCCUPIED' } });
-      const updated = await tx.lease.update({ where: { id: leaseId }, data: { status: 'ACTIVE' } });
+      const updated = await tx.lease.update({ where: { id: leaseId }, data: { status: 'ACTIVE', depositReceived, bookingId: held?.id ?? lease.bookingId } });
       await audit(tx, actor, 'LEASE_ACTIVATED', leaseId);
       await notify(tx, leaseId, 'lease:' + leaseId, 'Hợp đồng đã được kích hoạt');
       return updated;
@@ -394,21 +412,39 @@ export class RentalController {
   @Post('leases/:leaseId/settlement')
   async settle(@Req() { actor }: SessionRequest, @Param('leaseId') leaseId: string, @Body() body: unknown) {
     allow(actor, 'OWNER');
-    const data = parse(z.object({ deduction: money, debtOffset: money, reason: label(255), invoiceId: id.optional() }), body);
+    const data = parse(z.object({ deduction: money, debtOffset: money, reason: label(255), invoiceId: id.optional(), evidence: label(255).optional() }), body);
     return atomic(async tx => {
       const lease = found(await tx.lease.findFirst({ where: { id: leaseId, ...leaseScope(actor) }, include: { handovers: true } }));
       requireCondition((lease.status === 'ACTIVE' || lease.status === 'EXPIRED') && lease.handovers.some(row => row.kind === 'OUT' && row.confirmedAt), 'Cần hợp đồng giữ phòng và biên bản trả đã xác nhận');
-      const offset = decimal(data.debtOffset);
-      const refund = lease.depositReceived.minus(data.deduction).minus(offset);
-      requireCondition(refund.gte(0), 'Khấu trừ và bù nợ vượt cọc thực nhận');
-      requireCondition(offset.gt(0) === Boolean(data.invoiceId), 'Khoản bù nợ cần đúng một hóa đơn');
+      const requestedOffset = decimal(data.debtOffset);
+      const budget = lease.depositReceived.minus(data.deduction);
+      const offset = budget.lte(0) ? decimal(0) : budget.lt(requestedOffset) ? budget : requestedOffset;
+      const remaining = budget.minus(offset);
+      const additionalDue = budget.isNegative() ? budget.negated() : decimal(0);
+      const refund = remaining.isNegative() ? decimal(0) : remaining;
+      requireCondition(budget.gte(requestedOffset) || data.evidence, 'Cần căn cứ khi khấu trừ và bù nợ vượt tiền cọc');
+      requireCondition(requestedOffset.gt(0) === Boolean(data.invoiceId), 'Khoản bù nợ cần đúng một hóa đơn');
       if (data.invoiceId) {
         const invoice = await invoiceFor(tx, actor, data.invoiceId);
-        requireCondition(invoice.leaseId === leaseId && invoice.remainingAmount.gte(offset), 'Công nợ của hóa đơn không đủ để bù trừ');
-        await tx.payment.create({ data: { invoiceId: invoice.id, requestKey: randomUUID(), amount: offset, method: 'DEPOSIT', status: 'CONFIRMED', confirmedAt: new Date() } });
-        await balance(tx, invoice);
+        requireCondition(invoice.leaseId === leaseId && invoice.remainingAmount.gte(requestedOffset), 'Công nợ của hóa đơn không đủ để bù trừ');
+        if (offset.gt(0)) {
+          await tx.payment.create({ data: { invoiceId: invoice.id, requestKey: randomUUID(), amount: offset, method: 'DEPOSIT', status: 'CONFIRMED', confirmedAt: new Date() } });
+          await balance(tx, invoice);
+        }
       }
-      const row = await tx.settlement.create({ data: { ...data, leaseId, received: lease.depositReceived, refund, confirmedBy: actor.id } });
+      const row = await tx.settlement.create({ data: { ...data, debtOffset: offset, leaseId, received: lease.depositReceived, refund, additionalDue, confirmedBy: actor.id } });
+      if (additionalDue.gt(0)) {
+        const now = new Date();
+        const billingPeriod = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit' }).format(now);
+        const receivable = await tx.invoice.create({ data: {
+          leaseId, billingPeriod, activeFlag: null, idempotencyKey: 'settlement:' + leaseId,
+          totalAmount: additionalDue, remainingAmount: additionalDue, status: 'ISSUED', issuedAt: now,
+          dueDate: new Date(now.getTime() + 7 * 86400000),
+          items: { create: { itemType: 'OTHER', description: 'Khoản phải thu thêm khi quyết toán cọc',
+            quantity: decimal(1), snapshotUnitPrice: additionalDue, lineTotal: additionalDue } },
+        } });
+        await audit(tx, actor, 'SETTLEMENT_RECEIVABLE_ISSUED', receivable.id);
+      }
       await tx.lease.update({ where: { id: leaseId }, data: { status: 'TERMINATED' } });
       await tx.room.update({ where: { id: lease.roomId }, data: { status: 'AVAILABLE' } });
       await audit(tx, actor, 'LEASE_SETTLED', leaseId, data.reason);
@@ -455,6 +491,7 @@ export class RentalController {
         include: { payments: { where: { status: { in: ['PENDING', 'CONFIRMED'] } }, select: { id: true } } },
       }));
       requireCondition(invoice.status === 'ISSUED', 'Chỉ được hủy hóa đơn đang phát hành chưa thu tiền');
+      requireCondition(!invoice.idempotencyKey?.startsWith('settlement:'), 'Khoản phải thu quyết toán cần điều chỉnh cùng chứng từ quyết toán');
       requireCondition(invoice.paidAmount.isZero() && invoice.payments.length === 0, 'Hóa đơn đã có khoản thanh toán đang chờ hoặc đã xác nhận');
       const cancelled = await tx.invoice.update({
         where: { id: invoice.id },

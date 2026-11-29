@@ -62,6 +62,7 @@ enum LeaseStatusStub {
 model Lease {
   id                 String          @id @default(uuid()) @db.Char(36)
   roomId             String          @db.Char(36)
+  bookingId          String?         @unique @db.Char(36)
   rentAmount         Decimal         @db.Decimal(12, 2)
   billingCycleMonths Int             @default(1)
   depositAgreed      Decimal         @db.Decimal(12, 2)
@@ -76,6 +77,8 @@ model Lease {
   tenants LeaseTenant[]
   handovers Handover[]
   settlement Settlement?
+  orderDeposit OrderDeposit?
+  booking BookingRequest? @relation(fields: [bookingId], references: [id])
   maintenanceRequests MaintenanceRequest[]
 
   @@index([roomId, status])
@@ -129,6 +132,7 @@ model Property {
   owner        User          @relation("PropertyOwner", fields: [ownerId], references: [id])
   rooms        Room[]
   utilityRates UtilityRate[]
+  expenses OperatingExpense[]
   access PropertyAccess[]
   tenants Tenant[]
 
@@ -352,6 +356,8 @@ model Settlement {
   deduction Decimal @db.Decimal(12, 2)
   debtOffset Decimal @db.Decimal(12, 2)
   refund Decimal @db.Decimal(12, 2)
+  additionalDue Decimal @default(0) @db.Decimal(12, 2)
+  evidence String? @db.VarChar(255)
   reason String @db.VarChar(255)
   invoiceId String? @db.Char(36)
   confirmedBy String @db.Char(36)
@@ -413,6 +419,7 @@ enum BookingStatus {
   APPROVED
   REJECTED
   CONFIRMED
+  EXPIRED
 }
 
 model BookingRequest {
@@ -424,14 +431,56 @@ model BookingRequest {
   visitDate DateTime?
   status BookingStatus @default(PENDING)
   holdFlag Int?
+  holdUntil DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   room Room @relation(fields: [roomId], references: [id])
   user User @relation(fields: [userId], references: [id])
   messages BookingMessage[]
+  deposit OrderDeposit?
+  lease Lease?
   @@index([userId, createdAt])
   @@index([roomId, status])
   @@unique([roomId, holdFlag])
+}
+
+enum OrderDepositStatus {
+  WAITING
+  REPORTED
+  CONFIRMED
+  APPLIED
+  EXPIRED
+  REFUND_DUE
+  REFUNDED
+}
+
+model OrderDeposit {
+  bookingId String @id @db.Char(36)
+  reference String @unique @db.VarChar(28)
+  amount Decimal @db.Decimal(12, 2)
+  status OrderDepositStatus @default(WAITING)
+  method PaymentMethod?
+  paymentEvidence String? @db.VarChar(255)
+  refundEvidence String? @db.VarChar(255)
+  confirmedAt DateTime?
+  confirmedBy String? @db.Char(36)
+  appliedLeaseId String? @unique @db.Char(36)
+  booking BookingRequest @relation(fields: [bookingId], references: [id])
+  appliedLease Lease? @relation(fields: [appliedLeaseId], references: [id])
+}
+
+model OperatingExpense {
+  id String @id @default(uuid()) @db.Char(36)
+  propertyId String @db.Char(36)
+  actorId String @db.Char(36)
+  amount Decimal @db.Decimal(12, 2)
+  occurredOn DateTime
+  category String @db.VarChar(30)
+  description String @db.VarChar(255)
+  evidence String @db.VarChar(255)
+  createdAt DateTime @default(now())
+  property Property @relation(fields: [propertyId], references: [id])
+  @@index([propertyId, occurredOn])
 }
 
 enum MaintenanceStatus {

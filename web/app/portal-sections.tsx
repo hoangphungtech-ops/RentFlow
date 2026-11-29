@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Action, api, field, vnd } from './shared'
 import type { Overview } from './quan-ly/dashboard'
 import { matchesVietnameseSearch } from './vietnamese-search'
+import { BookingDeposit } from './order-finance'
 
 type Booking = {id:string;status:string;kind:string;note:string;visitDate:string|null;room:{roomCode:string;property:{name:string;address:string}}}
 type Room = {id:string;roomCode:string;baseRentPrice:string;maxOccupants:number;status:string;listingTitle?:string|null;floorArea:number|null;listingStatus?:string;amenities:string|null;property:{name:string;address:string};images:{id:string;alt:string;isPrimary:boolean}[]}
@@ -51,6 +52,7 @@ export function PortalSection({tab,role,overview,refresh,navigate}:{tab:string;r
         <p>{item.note}</p>
         {item.status === 'APPROVED' && <Action title="Xác nhận yêu cầu" button="Xác nhận" submit={async () => { await api('v10/user/bookings/' + item.id + '/confirm', '', {}); await load() }} />}
         <button className="ghost" aria-expanded={thread === item.id} onClick={() => setThread(thread === item.id ? '' : item.id)}>Trao đổi</button>
+        {item.kind === 'RENT' && <BookingDeposit bookingId={item.id} role="RENTER" status={item.status} />}
         {thread === item.id && <BookingThread booking={item} />}
       </article>)}
       {tab === 'Yêu cầu của tôi' && (account?.application ? <p>Đơn đăng ký chủ trọ · {stateLabel(account.application.status)}</p> : <Action title="Đăng ký làm chủ trọ" fields={[field('reason','Thông tin khu trọ')]} submit={async value=>{await api('v10/owner-applications','',value);await load()}}/>)}
@@ -112,6 +114,7 @@ export function PortalSection({tab,role,overview,refresh,navigate}:{tab:string;r
             Trao đổi
           </button>
 
+          {row.kind === 'RENT' && ['OWNER', 'MANAGER'].includes(overview.actor.role) && <BookingDeposit bookingId={row.id} role={overview.actor.role} status={row.status} />}
           {thread === row.id && <BookingThread booking={row} />}
         </article>
       ))}
@@ -134,7 +137,7 @@ export function PortalSection({tab,role,overview,refresh,navigate}:{tab:string;r
 function stateLabel(value: string) {
   const names: Record<string, string> = {
     DRAFT: 'Nháp', PENDING: 'Chờ duyệt', PUBLISHED: 'Đã đăng', REJECTED: 'Từ chối',
-    APPROVED: 'Đã duyệt', CONFIRMED: 'Đã xác nhận',
+    APPROVED: 'Đã duyệt', CONFIRMED: 'Đã xác nhận', EXPIRED: 'Hết hạn giữ phòng',
     OPEN: 'Mới', IN_PROGRESS: 'Đang xử lý', DONE: 'Hoàn thành',
   }
   return names[value] ?? value

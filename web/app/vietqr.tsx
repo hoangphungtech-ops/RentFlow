@@ -83,6 +83,7 @@ export function VietQrBox({
   amount,
   roomCode,
   billingPeriod,
+  reference,
 }: {
   bankBin?: string | null
   bankAccountNo?: string | null
@@ -90,9 +91,10 @@ export function VietQrBox({
   amount: number
   roomCode: string
   billingPeriod: string
+  reference?: string
 }) {
   const [copied, setCopied] = useState('')
-  const transferNote = toAscii(`RF ${roomCode} ${billingPeriod}`, 50)
+  const transferNote = toAscii(reference ?? `RF ${roomCode} ${billingPeriod}`, 50)
   const moneyText = new Intl.NumberFormat('vi-VN').format(Math.round(amount)) + ' đ'
 
   const qrSvg = useMemo(() => {

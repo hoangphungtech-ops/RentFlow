@@ -14,6 +14,7 @@ import { OwnerOperations } from './owner-operations'
 import { OperationsOverview } from './operations-overview'
 import { SupportOverview } from './support-overview'
 import { VietQrBox } from '../vietqr'
+import { DepositQueue, ExpenseLedger } from '../order-finance'
 type Person = { id: string; fullName: string; propertyId: string }
 type RoomImage = { id: string; alt: string; mimeType: string; sizeBytes: number; width: number; height: number; isPrimary: boolean }
 type Room = { id: string; roomCode: string; status: string; baseRentPrice: string; maxOccupants: number; occupantCount: number; activeLeaseCount: number; images: RoomImage[] }
@@ -26,7 +27,7 @@ type Ledger = Lease & {
   room: Lease['room'] & { property: { id?: string; name: string; bankBin?: string | null; bankAccountNo?: string | null; bankAccountName?: string | null } }
   invoices: InvoiceDetail[]
   handovers: { kind: string; date: string; condition: string; inventory: string; electric: string; water: string; notes: string | null; confirmedAt: string | null }[]
-  settlement: { received: string; deduction: string; debtOffset: string; refund: string; reason: string; invoiceId?: string } | null
+  settlement: { received: string; deduction: string; debtOffset: string; refund: string; additionalDue?: string; evidence?: string | null; reason: string; invoiceId?: string } | null
 }
 export type Overview = {
   demo?: boolean
@@ -144,10 +145,10 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
   }
   const tabsByPortal = {
     user: ['Tìm phòng', 'Yêu cầu của tôi', 'Phản hồi', 'Trao đổi', 'Tổng quan', 'Hóa đơn & thanh toán', 'Hợp đồng', 'Bảo trì', 'Thông báo', 'Cài đặt'],
-    owner: ['Tổng quan', 'Khu trọ & phòng', 'Đăng phòng', 'Yêu cầu thuê', 'Bảo trì', 'Người thuê', 'Hợp đồng', 'Điện nước', 'Hóa đơn & thanh toán', 'Tiền cọc', 'Thông báo', 'Cài đặt'],
+    owner: ['Tổng quan', 'Khu trọ & phòng', 'Đăng phòng', 'Yêu cầu thuê', 'Bảo trì', 'Người thuê', 'Hợp đồng', 'Điện nước', 'Hóa đơn & thanh toán', 'Tiền cọc', 'Sổ chi phí', 'Thông báo', 'Cài đặt'],
     manager: ['Tổng quan', 'Khu trọ & phòng', 'Đăng phòng', 'Yêu cầu thuê', 'Bảo trì', 'Người thuê', 'Hợp đồng', 'Điện nước', 'Hóa đơn & thanh toán', 'Thông báo', 'Cài đặt'],
     staff: ['Tổng quan', 'Khu trọ & phòng', 'Hợp đồng', 'Điện nước', 'Bảo trì', 'Thông báo', 'Cài đặt'],
-    accountant: ['Tổng quan', 'Hóa đơn & thanh toán', 'Thông báo', 'Cài đặt'],
+    accountant: ['Tổng quan', 'Hóa đơn & thanh toán', 'Đối soát cọc', 'Sổ chi phí', 'Thông báo', 'Cài đặt'],
   }
   const portalLabels = { user: 'Cổng người thuê', owner: 'Cổng chủ trọ', manager: 'Cổng quản lý khu trọ', staff: 'Cổng nhân viên', accountant: 'Cổng kế toán' }
   const activePortal = portal ?? (renter ? 'user' : 'owner')
@@ -303,7 +304,9 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
             {ledger.settlement ? <><p>Khấu trừ {vnd(ledger.settlement.deduction)} · Bù nợ {vnd(ledger.settlement.debtOffset)}</p>
               <p>Căn cứ {ledger.settlement.reason}</p>
               {ledger.settlement.invoiceId && <p>Hóa đơn bù nợ kỳ {ledger.invoices.find(row => row.id === ledger.settlement?.invoiceId)?.billingPeriod}</p>}
-              <strong>Hoàn cọc {vnd(ledger.settlement.refund)}</strong></> : <p>Chưa chốt quyết toán.</p>}
+              <strong>Hoàn cọc {vnd(ledger.settlement.refund)}</strong>
+              <p>Khoản phải thu thêm: {vnd(ledger.settlement.additionalDue ?? '0')}</p>
+              {ledger.settlement.evidence && <p>Chứng từ: {ledger.settlement.evidence}</p>}</> : <p>Chưa chốt quyết toán.</p>}
           </details>}
           {ledger.invoices.map(invoice => <article className="invoice" id={'invoice-' + invoice.id} key={invoice.id}>
             <div className="invoice-head"><h3>Hóa đơn {invoice.billingPeriod} <InvoiceBadge status={invoice.status} /></h3><button type="button" className="ghost no-print" onClick={() => {
@@ -344,6 +347,9 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
           }} /></div>}
           </article>)}
         </section>}
+        {role === 'OWNER' && tab === 'Tiền cọc' && <DepositQueue />}
+        {role === 'ACCOUNTANT' && tab === 'Đối soát cọc' && <DepositQueue />}
+        {canConfirm && tab === 'Sổ chi phí' && <ExpenseLedger properties={overview.properties} />}
         {!renter && <AdminForms overview={overview} tab={tab} write={write} current={ledger?.id} />}
       </>}
     </main>

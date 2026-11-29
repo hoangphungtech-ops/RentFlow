@@ -117,8 +117,8 @@ export function AdminForms({ overview, tab, current, write }: { overview: Overvi
   if (tab === 'Hóa đơn & thanh toán' && billing) return active.length ? <Action title="Phát hành hóa đơn" fields={[leaseOptions(active), { ...field('billingPeriod','Kỳ (YYYY-MM)'), pattern: '20[0-9]{2}-(0[1-9]|1[0-2])', placeholder: 'Ví dụ: 2026-11' }, d('dueDate','Hạn thanh toán')]} submit={scoped('leases', leaseField, '/invoices')} /> : <p role="status">Chưa có hợp đồng đang hiệu lực, còn hạn để lập hóa đơn.</p>
   if (tab === 'Tiền cọc' && owner) return <div className="forms">
     {active.length ? <Action title="Ghi cọc đã nhận" fields={[leaseOptions(active), { ...n('amount','Thực nhận (VNĐ)'), step: '1', placeholder: 'Số nguyên không âm' }, field('reason','Căn cứ')]} submit={scoped('leases', leaseField, '/deposit')} /> : <p role="status">Chưa có hợp đồng đang hiệu lực, còn hạn để ghi nhận tiền cọc.</p>}
-    {chosen && active.includes(chosen) && <Action title={'Chốt quyết toán phòng ' + chosen.room.roomCode} fields={[
-      n('deduction','Khấu trừ'), n('debtOffset','Bù công nợ'), field('reason','Căn cứ khấu trừ và trả phòng'),
+    {chosen && ['ACTIVE', 'EXPIRED'].includes(chosen.status) && <Action title={'Chốt quyết toán phòng ' + chosen.room.roomCode} fields={[
+      n('deduction','Khấu trừ'), n('debtOffset','Bù công nợ'), field('reason','Căn cứ khấu trừ và trả phòng'), field('evidence','Chứng từ khi vượt tiền cọc','text',true),
       select('invoiceId','Hóa đơn bù nợ',invoices.filter(row => row.leaseId === chosen.id && Number(row.remainingAmount) > 0).map(row => [row.id, row.billingPeriod]),true),
     ]} submit={values => write('leases/' + chosen.id + '/settlement', values)} />}
   </div>
