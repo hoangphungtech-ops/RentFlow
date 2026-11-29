@@ -30,3 +30,13 @@ docker compose --env-file .env.lite -f compose.lite.yml --profile lan cp edge:/d
 ```
 
 Kiểm tra dấu vân tay của chứng chỉ trước khi cài trên thiết bị. Cấu hình firewall và chính sách tin cậy chứng chỉ của thiết bị cần được thực hiện theo môi trường LAN.
+
+## Kiểm thử
+
+Trong clone demo dành riêng cho kiểm thử, chạy:
+
+```powershell
+.\TEST-RENTFLOW.ps1 -All
+```
+
+Bộ regression ghi dữ liệu kiểm thử vào database demo ở stack đang chạy. Bộ test bao phủ yêu cầu thuê, hóa đơn, chỉ số, thanh toán, hoàn cọc và phân quyền. Dùng clone và database demo riêng cho buổi trình diễn nếu cần dữ liệu mẫu nguyên bản.
