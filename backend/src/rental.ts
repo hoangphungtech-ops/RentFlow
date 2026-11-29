@@ -141,6 +141,7 @@ export class RentalController {
     const data = parse(z.object({ baseRentPrice: money, maxOccupants: z.number().int().min(1).max(50), status: z.enum(['AVAILABLE', 'MAINTENANCE', 'OCCUPIED']) }), body);
     return atomic(async tx => {
       const room = found(await tx.room.findFirst({ where: { id: roomId, property: propertyScope(actor) } }));
+      if (!room.baseRentPrice.eq(data.baseRentPrice)) allow(actor, 'OWNER');
       const active = await tx.lease.findFirst({
         where: { roomId, status: { in: ['ACTIVE', 'EXPIRED'] } }, include: { _count: { select: { tenants: true } } },
       });
