@@ -5,6 +5,7 @@ x-demo-database: &demo-database mysql://rentflow:RentFlow2511DemoDB@mysql:3306/r
 services:
   mysql:
     image: mysql:8.0
+    restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: RentFlow2511DemoRoot
       MYSQL_DATABASE: rentflow_v10_demo
@@ -48,6 +49,7 @@ services:
 
   api:
     image: rentflow-v10-backend:demo
+    restart: unless-stopped
     build:
       context: ./backend
       target: build
@@ -57,12 +59,28 @@ services:
       API_HOST: 0.0.0.0
       NODE_ENV: development
       UPLOAD_DIR: /app/uploads
-    command: ["node", "dist/src/main.js"]
+    command:
+      - sh
+      - -ec
+      - |
+        attempt=0
+        until printf 'SELECT 1;\n' | ./node_modules/.bin/prisma db execute --stdin --schema prisma/schema.prisma >/dev/null 2>&1; do
+          attempt=$$((attempt + 1))
+          if [ "$$attempt" -ge 40 ]; then
+            echo 'RentFlow API: demo database is not ready.' >&2
+            exit 1
+          fi
+          sleep 2
+        done
+        exec node dist/src/main.js
     volumes:
       - rentflow_v10_uploads:/app/uploads
     depends_on:
       prepare:
         condition: service_completed_successfully
+      mysql:
+        condition: service_healthy
+        restart: true
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
       interval: 5s
@@ -70,6 +88,7 @@ services:
       retries: 30
 
   web:
+    restart: unless-stopped
     build:
       context: ./web
       args:
