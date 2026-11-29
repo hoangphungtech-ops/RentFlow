@@ -1,0 +1,18 @@
+﻿P0.1 - CLEAN CLONE DEPLOYMENT
+Date: 2026-11-29
+
+PASS - Fresh GitHub clone
+PASS - Correct branch feature/p0-stability
+PASS - Docker build --no-cache
+PASS - MySQL healthy
+PASS - API healthy
+PASS - Web healthy
+PASS - Prepare exited with code 0
+PASS - Web login successful
+PASS - Web HTTP status 200
+PASS - API health status 200
+PASS - Independent Docker project
+PASS - Separate database volume
+PASS - Separate Web port 32522
+
+RESULT: P0.1 PASS ON CURRENT WINDOWS
