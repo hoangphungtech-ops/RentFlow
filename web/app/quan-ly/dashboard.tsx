@@ -12,6 +12,7 @@ import { RoomList } from './rooms'
 import { AdminForms } from './forms'
 import { OwnerOperations } from './owner-operations'
 import { OperationsOverview } from './operations-overview'
+import { SupportOverview } from './support-overview'
 import { VietQrBox } from '../vietqr'
 type Person = { id: string; fullName: string; propertyId: string }
 type RoomImage = { id: string; alt: string; mimeType: string; sizeBytes: number; width: number; height: number; isPrimary: boolean }
@@ -194,6 +195,7 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
         {tab === 'Cài đặt' && <AccountSettings actor={overview.actor} properties={overview.properties} tenants={overview.tenants} signedOut={signOut} />}
         {tab === 'Tổng quan' && <>
           {(portal === 'owner' || portal === 'manager') && <OperationsOverview overview={overview} role={portal} open={selectTab} />}
+          {(portal === 'staff' || portal === 'accountant') && <SupportOverview overview={overview} role={portal} navigate={selectTab} />}
           {portal === 'owner' && <OwnerOperations occupied={rooms.filter(room => room.status === 'OCCUPIED').length}
             total={rooms.length} available={rooms.filter(room => room.status === 'AVAILABLE').length} unpaid={unpaid.length}
             balance={unpaid.reduce((sum, row) => sum + invoiceBalance(row), 0)} onOpen={selectTab} />}
