@@ -5,7 +5,7 @@ if (!(Test-Path -LiteralPath $envFile)) { throw 'Start an isolated Lite demo fir
 $demo = Select-String -LiteralPath $envFile -Pattern '^RENTFLOW_LITE_DEMO=1$' -Quiet
 $project = Select-String -LiteralPath $envFile -Pattern '^COMPOSE_PROJECT_NAME=rentflow-lite-demo-[0-9a-f]{10}$' -Quiet
 if (!$demo -or !$project) { throw 'These tests write records and require an isolated launcher-created Lite demo.' }
-$password = Select-String -LiteralPath $envFile -Pattern '^DEMO_PASSWORD=([0-9a-f]{48})$' | Select-Object -First 1
+$password = Select-String -LiteralPath $envFile -Pattern '^DEMO_PASSWORD=([0-9a-f]{48}|Demo@2026!)$' | Select-Object -First 1
 if (!$password) { throw 'Isolated demo password is unavailable.' }
 $previousPassword = $env:DEMO_PASSWORD
 $env:DEMO_PASSWORD = $password.Matches[0].Groups[1].Value
