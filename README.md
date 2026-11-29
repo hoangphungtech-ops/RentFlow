@@ -4,15 +4,15 @@ RentFlow quản lý phòng trọ, người ở, hợp đồng, bàn giao, điệ
 
 ## Chạy RentFlow Lite trên Windows
 
-Mở Docker Desktop ở chế độ Linux containers và chạy trên PowerShell:
+Mở Docker Desktop ở chế độ Linux containers. Từ thư mục mã nguồn V12 hoặc thư mục đã giải nén, chạy trên PowerShell:
 
 ```powershell
-git clone --single-branch -b feat/phung-rentflow-v12 https://github.com/hoangphungtech-ops/RentFlow.git
-cd RentFlow
 .\RUN-RENTFLOW.ps1 -Mode Lite -Lan
 ```
 
 Lần đầu tạo cấu hình và mật khẩu ngẫu nhiên cho một database demo riêng, build image còn thiếu, áp dụng Prisma migrations và tạo dữ liệu demo. Lần sau dùng lại image, database, tài khoản và mật khẩu. Xem [tài khoản demo](docs/DEMO_ACCOUNTS.md) và [hướng dẫn Wi-Fi, CA và môi trường có dữ liệu](docs/LITE_RUNTIME.md).
+
+Xem [phạm vi và kết quả QA V12](docs/V12_QA.md) trước khi đưa phiên bản này vào môi trường vận hành.
 
 ## Demo tổng hợp 25/11
 

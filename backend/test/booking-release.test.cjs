@@ -10,7 +10,7 @@ test('Rental order is scoped, approved, confirmed and stored in MySQL', async ()
   assert.ok(origin && password, 'Use a dedicated demo stack with DEMO_PASSWORD');
   const db = new PrismaClient();
   const url = new URL(process.env.DATABASE_URL);
-  assert.equal(url.pathname, '/rentflow_v10_demo');
+  assert.match(url.pathname, /^\/(rentflow_v10_demo|rentflow_v12_qa_[0-9a-f]{8})$/);
   const sessions = [];
   async function request(path, { token, body, status = body === undefined ? 200 : 201 } = {}) {
     const response = await fetch(origin + '/api/' + path, {
