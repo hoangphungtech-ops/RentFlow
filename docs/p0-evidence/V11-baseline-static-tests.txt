@@ -1,0 +1,13 @@
+﻿✔ Android release keeps HTTPS, approved ID and target 36 (28.9715ms)
+✔ Android release rejects HTTP even if the development switch is set (19.2496ms)
+✔ Android development HTTP is opt-in and loopback-only (28.6373ms)
+✔ EAS profiles separate staging APK and production AAB (50.4148ms)
+✔ tim kiem tieng Viet co/khong dau (2.8493ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3738.8249

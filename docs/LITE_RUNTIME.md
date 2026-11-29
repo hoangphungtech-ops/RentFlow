@@ -4,16 +4,15 @@ Lite chạy MySQL, API và Web trong project Compose `rentflow-lite`. HTTPS nộ
 
 ## Thiết lập lần đầu
 
-1. Mở Docker Desktop ở chế độ Linux containers. Đảm bảo máy có image `mysql:8.0` và có `caddy:2` nếu dùng LAN.
-2. Sao chép `.env.lite.example` thành `.env.lite`. Cấu hình thông tin MySQL được cấp cho môi trường Lite. URL dùng máy chủ `mysql:3306` và database `rentflow`. Nếu không chỉ định `connection_limit`, API dùng pool 5 kết nối.
-3. Với database mới, chạy migration riêng. Sao lưu trước khi áp dụng migration vào database có dữ liệu. Dùng tài khoản đã được cấp trong môi trường này để đăng nhập.
+Mở Docker Desktop ở chế độ Linux containers. Từ clone mới, chạy:
 
 ```powershell
-docker compose --parallel 1 --env-file .env.lite -f compose.lite.yml --profile tools run --build --rm migrate
-.\RUN-RENTFLOW.ps1 -Mode Lite -Lan -Rebuild
+.\RUN-RENTFLOW.ps1 -Mode Lite -Lan
 ```
 
-`-Rebuild` tạo image API và Web theo Dockerfile với cache sẵn có. Chỉ cần dùng lần đầu hoặc khi mã nguồn thay đổi. Có thể cấu hình tên image API và Web đã build từ cùng bản phát hành trong `.env.lite`.
+Launcher tạo `.env.lite` với mật khẩu ngẫu nhiên, một project Compose demo riêng và database `rentflow_v10_demo`. Launcher tải image nền còn thiếu, build API/Web tuần tự, migrate và seed database demo trống. Mật khẩu đăng nhập nằm ở `DEMO_PASSWORD` trong `.env.lite`. Giữ file cấu hình để truy cập lại đúng volume và tài khoản.
+
+Với môi trường đã cấp cấu hình, tiếp tục dùng `.env.lite` hiện có. Áp dụng migration có kiểm soát sau khi sao lưu. Đặt máy chủ MySQL là `mysql:3306`. API dùng pool 5 kết nối nếu URL chưa chỉ định `connection_limit`. Dùng `-Rebuild` khi cập nhật mã nguồn.
 
 ## Chạy và dừng
 
@@ -22,7 +21,7 @@ docker compose --parallel 1 --env-file .env.lite -f compose.lite.yml --profile t
 docker compose --env-file .env.lite -f compose.lite.yml --profile lan stop
 ```
 
-Launcher kiểm tra health và tái sử dụng image đã có. Các bước migrate, cấp tài khoản và restore dữ liệu được thực hiện riêng. Dùng Lite không có `-Lan` để truy cập `http://127.0.0.1:32513/login` trên máy chủ. Lite sử dụng API production, vì vậy các tài khoản đánh dấu demo bị từ chối.
+Launcher kiểm tra health và tái sử dụng image đã có. Dùng Lite không có `-Lan` để truy cập `http://127.0.0.1:32513/login` trên máy chủ. Khi bật LAN, dùng URL HTTPS hiển thị để đăng nhập. Cấu hình thật giữ chế độ API production, từ chối các tài khoản đánh dấu demo.
 
 Cổng LAN dùng HTTPS 3444 trên IPv4 Wi-Fi hoặc Ethernet có gateway. Nếu máy có nhiều card mạng, truyền `-LanIp <IPv4>` để chọn card. Điện thoại cần ở cùng Wi-Fi, cho phép kết nối đến cổng 3444 và tin cậy CA nội bộ của đúng máy chủ. Xuất chứng chỉ công khai của CA sau khi Caddy khởi động.
 

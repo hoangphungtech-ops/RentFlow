@@ -1,4 +1,17 @@
-# Tài khoản demo RentFlow V10
+# Tài khoản demo RentFlow
+
+Với launcher Lite V11, dùng mật khẩu `DEMO_PASSWORD` được tạo trong `.env.lite`.
+
+| Vai trò | Tên đăng nhập |
+| --- | --- |
+| Chủ trọ | `testchutro` |
+| Quản lý | `testquanly` |
+| Nhân viên | `testnhanvien` |
+| Kế toán | `testketoan` |
+| Người thuê | `testnguoidung` |
+| Quản trị | `testadmin` |
+
+## Tài khoản demo V10 cũ
 
 Ba tài khoản đã được tạo trong cơ sở dữ liệu riêng `rentflow_v10_demo` và đăng nhập thành công bằng API thật.
 
