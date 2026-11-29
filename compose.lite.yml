@@ -10,14 +10,14 @@ services:
       - --max-connections=30
       - --temptable-max-ram=32M
     environment:
-      MYSQL_DATABASE: rentflow
+      MYSQL_DATABASE: ${RENTFLOW_LITE_DB_NAME:-rentflow}
       MYSQL_USER: rentflow
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Configure MYSQL_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Configure MYSQL_ROOT_PASSWORD}
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -urentflow rentflow -Nse 'SELECT 1'"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -urentflow \"$$MYSQL_DATABASE\" -Nse 'SELECT 1'"]
       interval: 3s
       timeout: 3s
       retries: 30
@@ -31,6 +31,9 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:?Configure DATABASE_URL}
+      NODE_ENV: ${RENTFLOW_LITE_NODE_ENV:-production}
+      RENTFLOW_LITE_DEMO: ${RENTFLOW_LITE_DEMO:-0}
+      RENTFLOW_V10_DEMO: ${RENTFLOW_LITE_DEMO:-0}
       NODE_OPTIONS: --max-old-space-size=256
       PUBLIC_ORIGIN: ${RENTFLOW_LITE_ORIGIN:-}
       TRUST_PROXY_HOPS: 1
@@ -87,6 +90,22 @@ services:
       mysql:
         condition: service_healthy
 
+  initialize-demo:
+    profiles: [tools]
+    image: rentflow-migrate:lite
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Configure DATABASE_URL}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      NODE_ENV: development
+      RENTFLOW_V10_DEMO: ${RENTFLOW_LITE_DEMO:-0}
+      UPLOAD_DIR: /app/uploads
+    command: ["node", "dist/prisma/initialize-lite-demo.js"]
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+
   edge:
     profiles: [lan]
     image: caddy:2
@@ -101,6 +120,11 @@ services:
     volumes:
       - ./deploy/Caddyfile.lite:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     depends_on:
       web:
         condition: service_healthy

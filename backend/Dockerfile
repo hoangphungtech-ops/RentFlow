@@ -7,6 +7,7 @@ COPY . .
 RUN npx prisma generate && npm run build
 
 FROM build AS migrate
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
 USER node
 CMD ["npx","prisma","migrate","deploy"]
 
