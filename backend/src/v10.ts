@@ -107,11 +107,11 @@ export class RentFlowV10Controller {
   @Post('admin/rooms/:id')
   async moderate(@Req() { actor }: SessionRequest, @Param('id', ParseUUIDPipe) roomId: string, @Body() body: unknown) {
     allow(actor, 'ADMIN');
-    const { approve } = parse(z.object({ approve: z.boolean() }).strict(), body);
+    const { approve, reason } = parse(z.object({ approve: z.boolean(), reason: label(230).optional() }).strict(), body);
     return atomic(async tx => {
       found(await tx.room.findFirst({ where: { id: roomId, listingStatus: 'PENDING' } }));
       const result = await tx.room.update({ where: { id: roomId }, data: { listingStatus: approve ? 'PUBLISHED' : 'REJECTED' }, select: listingSelect });
-      await audit(tx, actor, 'ADMIN_ROOM_REVIEWED', roomId, result.listingStatus);
+      await audit(tx, actor, 'ADMIN_ROOM_REVIEWED', roomId, reason ? result.listingStatus + ': ' + reason : result.listingStatus);
       return result;
     });
   }
