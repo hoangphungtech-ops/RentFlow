@@ -13,15 +13,21 @@ export function MeterPhotos({ invoiceId }: { invoiceId: string }) {
   async function load() {
     setBusy(true)
     setError('')
-    const path = 'v10/invoices/' + invoiceId + '/meter-evidence'
+    const path = 'v10/invoices/' + invoiceId + '/meter-reading-images'
     try {
-      const list = await api<{ id: string; kind: string; createdAt: string }[]>(path)
+      let photoPath = path
+      let list = await api<{ id: string; kind: string; createdAt?: string; capturedAt?: string }[]>(path)
+      if (!list.length) {
+        photoPath = 'v10/invoices/' + invoiceId + '/meter-evidence'
+        list = await api<{ id: string; kind: string; createdAt?: string; capturedAt?: string }[]>(photoPath)
+      }
       const loaded = await Promise.all(list.map(async item => {
-        const response = await fetch('/api/' + path + '/' + item.id, { headers: { 'X-RentFlow-Web': '1' } })
+        const response = await fetch('/api/' + photoPath + '/' + item.id, { headers: { 'X-RentFlow-Web': '1' } })
         if (!response.ok) throw new Error('Không tải được ảnh.')
         const url = URL.createObjectURL(await response.blob())
         urls.current.push(url)
-        return { url, label: item.kind === 'ELECTRICITY' ? 'Công tơ điện' : 'Công tơ nước', date: item.createdAt }
+        const labels: Record<string, string> = { ELECTRICITY: 'Công tơ điện', WATER: 'Công tơ nước', ELECTRIC_START: 'Điện đầu kỳ', ELECTRIC_END: 'Điện cuối kỳ', WATER_START: 'Nước đầu kỳ', WATER_END: 'Nước cuối kỳ' }
+        return { url, label: labels[item.kind] ?? item.kind, date: item.capturedAt ?? item.createdAt ?? '' }
       }))
       setPhotos(loaded)
     } catch (failure) { setError((failure as Error).message) }

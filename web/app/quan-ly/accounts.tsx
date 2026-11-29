@@ -24,6 +24,7 @@ export function AccountSettings({ actor, properties, tenants, signedOut }: {
     <section className="card">
       <h2>Hồ sơ cá nhân</h2>
       <p>{actor.fullName} · {actor.email}{actor.username ? ' · ' + actor.username : ''}</p>
+      {actor.role === 'OWNER' && <Action title="Số điện thoại chủ trọ" fields={[{ ...field('phone', 'Số điện thoại', 'tel', true), value: actor.phone ?? '', placeholder: '+84912345678 hoặc 0912345678' }]} submit={data => api('account/contact', '', data)} />}
       <h2>Bảo mật</h2>
       <Action title="Đổi mật khẩu" fields={[
         field('currentPassword','Mật khẩu hiện tại','password'), field('newPassword','Mật khẩu mới (tối thiểu 12 ký tự)','password'),

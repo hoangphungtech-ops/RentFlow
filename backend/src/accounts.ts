@@ -158,6 +158,17 @@ export class AccountManagement {
   @Get('account/me')
   me(@Req() req: SessionRequest) { return req.actor; }
 
+  @Post('account/contact')
+  async updateContact(@Req() req: SessionRequest, @Body() body: unknown) {
+    allow(req.actor, 'OWNER');
+    const { phone } = parse(z.object({ phone: z.string().trim().max(30).refine(value => value === '' || /^\+?[0-9 ()-]{8,24}$/.test(value), 'Số điện thoại không hợp lệ') }), body);
+    return atomic(async tx => {
+      const profile = await tx.user.update({ where: { id: req.actor.id }, data: { phone: phone || null }, select: { phone: true } });
+      await audit(tx, req.actor, 'PROFILE_CONTACT_UPDATED', req.actor.id);
+      return profile;
+    });
+  }
+
   @Post('account/sessions/revoke-others')
   async otherSessions(@Req() req: SessionRequest) {
     await atomic(async tx => {

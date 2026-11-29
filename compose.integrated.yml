@@ -1,0 +1,24 @@
+name: rentflow-v10-integrated
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env.v10-integrated-local}
+      MYSQL_DATABASE: rentflow
+      MYSQL_USER: rentflow_v10
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env.v10-integrated-local}
+    ports:
+      - "127.0.0.1:33318:3306"
+    volumes:
+      - integrated_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -urentflow_v10 --silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
+
+volumes:
+  integrated_mysql:
+    name: rentflow_v10_integrated_mysql

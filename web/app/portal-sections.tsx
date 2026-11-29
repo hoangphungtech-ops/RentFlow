@@ -1,12 +1,31 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Action, api, field, vnd } from './shared'
 import type { Overview } from './quan-ly/dashboard'
 
 type Room = {id:string;roomCode:string;baseRentPrice:string;maxOccupants:number;floorArea:number|null;listingStatus?:string;amenities:string|null;property:{name:string;address:string};images:{id:string;alt:string;isPrimary:boolean}[]}
 type AppData = { rooms:Room[]; bookings:{id:string;status:string;kind:string;room:{roomCode:string;property:{name:string}}}[]; maintenance:{id:string;title:string;status:string}[]; application:{status:string}|null }
 type ManagerData = {rooms:Room[];bookings:{id:string;status:string;kind:string;user:{fullName:string};room:{roomCode:string;property:{name:string}}}[];maintenance:{id:string;title:string;status:string;leaseId:string;assigneeId:string|null;lease:{room:{propertyId:string}}}[];staff:{propertyId:string;user:{id:string;fullName:string}}[];payments:{amount:string;confirmedAt:string}[]}
+
+function MeterReadingForm({roomId,roomCode,refresh}:{roomId:string;roomCode:string;refresh:()=>Promise<void>}) {
+  const [previews,setPreviews]=useState<Record<string,string>>({})
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const objectUrls=useRef<string[]>([])
+  useEffect(()=>()=>objectUrls.current.forEach(URL.revokeObjectURL),[])
+  async function submit(event:React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();const target=event.currentTarget;setBusy(true);setError('')
+    try {
+      const form=new FormData(target)
+      const response=await fetch('/api/v10/manager/rooms/'+roomId+'/meter-reading-images',{method:'POST',headers:{'X-RentFlow-Web':'1'},body:form})
+      if(!response.ok)throw new Error((await response.json()).message)
+      await refresh();target.reset();setPreviews({})
+    } catch(failure) { setError((failure as Error).message) } finally { setBusy(false) }
+  }
+  const fields=[['billingPeriod','Kỳ hóa đơn (YYYY-MM)','text'],['electricOld','Điện đầu kỳ','number'],['electricNew','Điện cuối kỳ','number'],['waterOld','Nước đầu kỳ','number'],['waterNew','Nước cuối kỳ','number'],['electricStart','Ảnh điện đầu kỳ','file'],['electricEnd','Ảnh điện cuối kỳ','file'],['waterStart','Ảnh nước đầu kỳ','file'],['waterEnd','Ảnh nước cuối kỳ','file']]
+  return <form className="action" onSubmit={event=>void submit(event)}><h3>Ghi chỉ số và ảnh · Phòng {roomCode}</h3><div className="fields">{fields.map(([key,label,type])=><label key={key}>{label}<input name={key} type={type} required accept={type==='file'?'image/jpeg,image/png,image/webp':undefined} min={type==='number'?0:undefined} step={type==='number'?'any':undefined} onChange={type==='file'?event=>{const file=event.currentTarget.files?.[0];if(file){const url=URL.createObjectURL(file);objectUrls.current.push(url);setPreviews(current=>({...current,[key]:url}))}}:undefined}/>{previews[key]&&<img className="meter-preview" src={previews[key]} alt={'Xem trước '+label}/>} {type==='file'&&<span className="sr-only">JPEG, PNG hoặc WebP, tối đa 8 MB</span>}</label>)}</div><button disabled={busy}>{busy?'Đang tải ảnh…':'Lưu chỉ số và bốn ảnh'}</button>{error&&<p role="alert">{error}</p>}{Object.keys(previews).length>0&&<p role="status">Ảnh xem trước. Lưu biểu mẫu để thay thế ảnh cũ của kỳ này.</p>}</form>
+}
 
 export function PortalSection({tab,role,overview,refresh}:{tab:string;role:'user'|'manager';overview:Overview;refresh:()=>Promise<void>}) {
   const [data,setData]=useState<AppData|ManagerData>()
@@ -74,7 +93,7 @@ export function PortalSection({tab,role,overview,refresh}:{tab:string;role:'user
     </section>
   }
   if(role==='manager'&&tab==='Điện nước') return <section className="card"><h2>Chỉ số và ảnh đối chiếu</h2>
-    {overview.properties.flatMap(property=>property.rooms).map(room=><Action key={room.id} title={'Phòng '+room.roomCode} fields={[field('billingPeriod','Kỳ hóa đơn (YYYY-MM)'),field('electricOld','Điện đầu kỳ','number'),field('electricNew','Điện cuối kỳ','number'),field('waterOld','Nước đầu kỳ','number'),field('waterNew','Nước cuối kỳ','number'),field('electric','Ảnh công tơ điện','file'),field('water','Ảnh công tơ nước','file')]} submit={async value=>{const form=new FormData();Object.entries(value).forEach(([k,v])=>form.append(k,v as string|Blob));const response=await fetch('/api/v10/manager/rooms/'+room.id+'/meter-evidence',{method:'POST',headers:{'X-RentFlow-Web':'1'},body:form});if(!response.ok)throw new Error((await response.json()).message);await refresh()}}/>)}
+    {overview.properties.flatMap(property=>property.rooms).map(room=><MeterReadingForm key={room.id} roomId={room.id} roomCode={room.roomCode} refresh={refresh}/>) }
   </section>
   if(role==='manager'&&tab==='Hóa đơn & thanh toán')return <section className="card"><h2>Đối soát</h2>{overview.invoices.map(invoice=><p key={invoice.id}>{invoice.billingPeriod} · {vnd(invoice.totalAmount)} · Đã xác nhận {vnd(invoice.paidAmount)} · Còn nợ {vnd(invoice.remainingAmount)}</p>)}</section>
   return null

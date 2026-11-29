@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -52,7 +52,7 @@ export class RentalController {
     const scope = leaseScope(actor);
     const canSeeCancelled = actor.role === 'OWNER' || actor.role === 'ACCOUNTANT';
     if (actor.role === 'RENTER') await this.remindDue(actor.id);
-    const [properties, leases, invoices, notifications] = await Promise.all([
+    const [properties, leases, invoices, notifications, ownerContacts] = await Promise.all([
       db.property.findMany({ where: propertyScope(actor), include: {
         rooms: { orderBy: { roomCode: 'asc' }, include: {
           images: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
@@ -69,6 +69,7 @@ export class RentalController {
         orderBy: { dueDate: 'asc' },
       }),
       db.notification.findMany({ where: { userId: actor.id }, orderBy: { createdAt: 'desc' }, take: 50 }),
+      actor.role === 'RENTER' ? db.lease.findMany({ where: scope, select: { room: { select: { property: { select: { id: true, name: true, owner: { select: { fullName: true, phone: true } } } } } } } }) : Promise.resolve([]),
     ]);
     const tenants = await db.tenant.findMany({ where: { property: propertyScope(actor) }, select: { id: true, propertyId: true, fullName: true } });
     const roomProperties = properties.map(property => ({
@@ -81,7 +82,26 @@ export class RentalController {
         return { ...roomData, occupantCount: movedIn && !movedOut ? lease.tenants.length : 0, activeLeaseCount: room.leases.length };
       }),
     }));
-    return { actor, properties: roomProperties, leases: actor.role === 'STAFF' ? leases.map(row => ({ ...row, rentAmount: null, depositAgreed: null, depositReceived: null })) : leases, invoices, notifications, tenants };
+    return { actor, properties: roomProperties, leases: actor.role === 'STAFF' ? leases.map(row => ({ ...row, rentAmount: null, depositAgreed: null, depositReceived: null })) : leases, invoices, notifications, tenants,
+      ownerContacts: ownerContacts.map(row => ({ ...row.room.property.owner, propertyId: row.room.property.id, propertyName: row.room.property.name })) };
+  }
+
+  @Get('reports/revenue')
+  async revenue(@Req() { actor }: SessionRequest, @Query('year') rawYear?: string) {
+    allow(actor, 'OWNER', 'ACCOUNTANT');
+    const year = z.coerce.number().int().min(2000).max(2100).parse(rawYear ?? String(new Date().getFullYear()));
+    const invoices = await db.invoice.findMany({
+      where: { billingPeriod: { startsWith: String(year) }, status: { notIn: ['DRAFT', 'CANCELLED'] }, lease: { room: { property: propertyScope(actor) } } },
+      select: { billingPeriod: true, totalAmount: true, payments: { where: { status: 'CONFIRMED', method: { not: 'DEPOSIT' } }, select: { amount: true } } },
+    });
+    const months = Array.from({ length: 12 }, (_, index) => {
+      const month = String(index + 1).padStart(2, '0');
+      const selected = invoices.filter(invoice => invoice.billingPeriod === `${year}-${month}`);
+      const accrued = selected.reduce((sum, invoice) => sum + Number(invoice.totalAmount), 0);
+      const received = selected.reduce((sum, invoice) => sum + invoice.payments.reduce((paid, payment) => paid + Number(payment.amount), 0), 0);
+      return { month, accrued, received, outstanding: Math.max(0, accrued - received) };
+    });
+    return { year, months, totals: months.reduce((total, month) => ({ accrued: total.accrued + month.accrued, received: total.received + month.received, outstanding: total.outstanding + month.outstanding }), { accrued: 0, received: 0, outstanding: 0 }) };
   }
 
   private async remindDue(userId: string) {
@@ -100,10 +120,22 @@ export class RentalController {
   @Post('properties')
   async property(@Req() { actor }: SessionRequest, @Body() body: unknown) {
     allow(actor, 'OWNER');
-    const data = parse(z.object({ name: label(150), address: label(255) }), body);
+    const data = parse(z.object({ name: label(150), address: label(255), clusterName: label(80).optional(), bankBin: z.string().trim().regex(/^\d{6}$/).optional(), bankAccount: z.string().trim().regex(/^\d{5,19}$/).optional(), bankAccountName: label(50).optional() }), body);
     return atomic(async tx => {
       const property = await tx.property.create({ data: { ...data, ownerId: actor.id } });
       await audit(tx, actor, 'PROPERTY_CREATED', property.id);
+      return property;
+    });
+  }
+
+  @Post('properties/:propertyId/settings')
+  async propertySettings(@Req() { actor }: SessionRequest, @Param('propertyId') propertyId: string, @Body() body: unknown) {
+    allow(actor, 'OWNER');
+    const data = parse(z.object({ clusterName: z.string().trim().max(80).optional(), bankBin: z.string().trim().regex(/^\d{6}$/).nullable().optional(), bankAccount: z.string().trim().regex(/^\d{5,19}$/).nullable().optional(), bankAccountName: z.string().trim().max(50).nullable().optional() }).strict(), body);
+    return atomic(async tx => {
+      found(await tx.property.findFirst({ where: { id: propertyId, ownerId: actor.id } }));
+      const property = await tx.property.update({ where: { id: propertyId }, data });
+      await audit(tx, actor, 'PROPERTY_SETTINGS_UPDATED', propertyId);
       return property;
     });
   }
@@ -267,10 +299,10 @@ export class RentalController {
     const ledger = found(await db.lease.findFirst({
       where: { id: leaseId, ...leaseScope(actor) },
       include: {
-        room: { select: { roomCode: true, property: { select: { name: true } } } },
+        room: { select: { roomCode: true, property: { select: { name: true, bankBin: true, bankAccount: true, bankAccountName: true } } } },
         tenants: { select: { representative: true, tenant: { select: { fullName: true } } } },
         handovers: true, settlement: true,
-        invoices: { where: { status: { notIn: canSeeCancelled ? ['DRAFT'] : ['DRAFT', 'CANCELLED'] } }, include: { items: true, payments: true }, orderBy: [{ billingPeriod: 'desc' }, { createdAt: 'desc' }] },
+        invoices: { where: { status: { notIn: canSeeCancelled ? ['DRAFT'] : ['DRAFT', 'CANCELLED'] } }, include: { items: true, payments: { include: { confirmedBy: { select: { fullName: true } } } } }, orderBy: [{ billingPeriod: 'desc' }, { createdAt: 'desc' }] },
       },
     }));
     if (actor.role !== 'STAFF') return ledger;

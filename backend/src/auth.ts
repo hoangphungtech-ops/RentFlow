@@ -6,7 +6,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 
 export const db = new PrismaClient();
 export type Tx = Prisma.TransactionClient;
-export const actorSelect = { id: true, email: true, fullName: true, role: true, username: true } as const;
+export const actorSelect = { id: true, email: true, fullName: true, role: true, username: true, phone: true } as const;
 export type Actor = Prisma.UserGetPayload<{ select: typeof actorSelect }>;
 export type SessionRequest = Request & { actor: Actor; tokenHash: string };
 

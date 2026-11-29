@@ -10,6 +10,7 @@ import { AccountAuthentication, AccountManagement } from './accounts';
 import { PublicController, RentalController } from './rental';
 import { RoomImagesController } from './room-images';
 import { RentFlowV10Controller, RentFlowRegistration } from './v10';
+import { MeterReadingImagesController } from './meter-reading-images';
 
 @Catch(Prisma.PrismaClientKnownRequestError)
 class DatabaseError implements ExceptionFilter {
@@ -22,7 +23,7 @@ class DatabaseError implements ExceptionFilter {
   }
 }
 
-@Module({ controllers: [PublicController, RentalController, AccountAuthentication, AccountManagement, RoomImagesController, RentFlowV10Controller, RentFlowRegistration], providers: [SessionGuard] })
+@Module({ controllers: [PublicController, RentalController, AccountAuthentication, AccountManagement, RoomImagesController, MeterReadingImagesController, RentFlowV10Controller, RentFlowRegistration], providers: [SessionGuard] })
 class AppModule {}
 
 async function bootstrap() {

@@ -34,10 +34,15 @@ export function changePayment(actor: Actor, paymentId: string, action: 'confirm'
     }
     await tx.payment.update({ where: { id: payment.id }, data: {
       status, confirmedAt: action === 'confirm' ? new Date() : payment.confirmedAt,
+      confirmedById: action === 'confirm' ? actor.id : payment.confirmedById,
     } });
     const updated = await balance(tx, invoice);
     await audit(tx, actor, 'PAYMENT_' + status, payment.id, reason);
-    if (action === 'confirm') await notify(tx, invoice.leaseId, 'payment:' + payment.id, 'Khoản thanh toán đã được xác nhận');
+    if (action === 'confirm') {
+      const lease = await tx.lease.findUniqueOrThrow({ where: { id: invoice.leaseId }, select: { room: { select: { roomCode: true } } } });
+      await notify(tx, invoice.leaseId, 'payment:' + payment.id,
+        `Chủ trọ đã xác nhận nhận được tiền phòng ${lease.room.roomCode}, kỳ ${invoice.billingPeriod}, số tiền ${payment.amount.toFixed(0)} VNĐ.`);
+    }
     return updated;
   });
 }

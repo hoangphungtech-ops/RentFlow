@@ -89,7 +89,8 @@ export function AdminForms({ overview, tab, current, write }: { overview: Overvi
     await write(resource + '/' + id + suffix, values)
   }
   if (tab === 'Khu trọ & phòng' && manages) return <div className="forms">
-    {owner && <Action title="Tạo khu trọ" fields={[field('name','Tên khu'), field('address','Địa chỉ')]} submit={values => write('properties', values)} />}
+    {owner && <Action title="Tạo khu trọ" fields={[field('name','Tên khu'), field('address','Địa chỉ'), field('clusterName','Cụm vận hành','text',true)]} submit={values => write('properties', values)} />}
+    {owner && properties.length > 0 && <Action title="Cập nhật cụm và tài khoản nhận tiền" fields={[select('propertyId','Khu trọ',properties.map(row => [row.id,row.name])), field('clusterName','Cụm vận hành','text',true), field('bankBin','BIN ngân hàng','text',true), field('bankAccount','Số tài khoản','text',true), field('bankAccountName','Tên chủ tài khoản','text',true)]} submit={async ({propertyId,...data}) => write('properties/'+propertyId+'/settings',data)} />}
     <Action title="Tạo phòng" fields={[property, field('roomCode','Mã phòng'), n('baseRentPrice','Giá thuê'), n('maxOccupants','Sức chứa'), { ...select('status','Trạng thái',[['AVAILABLE','Trống'],['MAINTENANCE','Bảo trì']]), value: 'AVAILABLE' }]} submit={scoped('properties', propertyField, '/rooms')} />
     <Action title="Cập nhật phòng" fields={[rooms, n('baseRentPrice','Giá thuê mới'), n('maxOccupants','Sức chứa'), select('status','Trạng thái',[['AVAILABLE','Trống'],['MAINTENANCE','Bảo trì'],['OCCUPIED','Đang thuê']])]} submit={scoped('rooms','roomId','/settings')} />
   </div>

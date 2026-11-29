@@ -49,6 +49,8 @@ model User {
   bookingRequests BookingRequest[]
   maintenanceRequests MaintenanceRequest[]
   ownerApplication OwnerApplication?
+  confirmedPayments Payment[] @relation("PaymentConfirmer")
+  phone String? @db.VarChar(30)
 }
 
 enum LeaseStatusStub {
@@ -119,6 +121,10 @@ model Property {
   name        String   @db.VarChar(150)
   address     String   @db.VarChar(255)
   description String?  @db.Text
+  clusterName String? @db.VarChar(80)
+  bankBin String? @db.VarChar(6)
+  bankAccount String? @db.VarChar(19)
+  bankAccountName String? @db.VarChar(50)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -186,8 +192,31 @@ model MeterReading {
 
   room       Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
   recordedBy User @relation("MeterRecorder", fields: [recordedById], references: [id])
+  images MeterReadingImage[]
 
   @@unique([roomId, billingPeriod])
+}
+
+enum MeterReadingImageKind {
+  ELECTRIC_START
+  ELECTRIC_END
+  WATER_START
+  WATER_END
+}
+
+model MeterReadingImage {
+  id String @id @default(uuid()) @db.Char(36)
+  readingId String @db.Char(36)
+  kind MeterReadingImageKind
+  storageKey String @unique @db.VarChar(80)
+  mimeType String @default("image/webp") @db.VarChar(40)
+  sizeBytes Int
+  width Int
+  height Int
+  capturedAt DateTime @default(now())
+  reading MeterReading @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  @@unique([readingId, kind])
+  @@index([readingId])
 }
 
 model RoomImage {
@@ -337,7 +366,9 @@ model Payment {
   status PaymentStatus @default(PENDING)
   createdAt DateTime @default(now())
   confirmedAt DateTime?
+  confirmedById String? @db.Char(36)
   invoice Invoice @relation(fields: [invoiceId], references: [id])
+  confirmedBy User? @relation("PaymentConfirmer", fields: [confirmedById], references: [id])
   @@unique([invoiceId, requestKey])
 }
 
