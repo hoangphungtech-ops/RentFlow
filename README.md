@@ -2,6 +2,14 @@
 
 RentFlow quản lý phòng trọ, người ở, hợp đồng, bàn giao, điện nước, hóa đơn, thanh toán và tiền cọc. Người thuê dùng cùng website trên điện thoại để xem Sổ đối chiếu thuê trọ.
 
+## Chạy RentFlow Lite trên Windows
+
+Sau khi thiết lập database và image theo [hướng dẫn Lite](docs/LITE_RUNTIME.md), chạy:
+
+```powershell
+.\RUN-RENTFLOW.ps1 -Mode Lite -Lan
+```
+
 ## Demo tổng hợp 25/11
 
 Mở Docker Desktop, sau đó chạy lệnh dưới đây từ thư mục RentFlow đã giải nén.

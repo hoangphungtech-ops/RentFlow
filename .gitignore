@@ -17,3 +17,5 @@ next-env.d.ts
 *.sql.gz
 *.sql.gz.age
 !backend/.env.admin-demo.example
+/.env.lite
+!/.env.lite.example

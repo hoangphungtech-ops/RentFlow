@@ -1,0 +1,111 @@
+name: rentflow-lite
+
+services:
+  mysql:
+    image: mysql:8.0
+    mem_limit: 512m
+    restart: unless-stopped
+    command:
+      - --innodb-buffer-pool-size=128M
+      - --max-connections=30
+      - --temptable-max-ram=32M
+    environment:
+      MYSQL_DATABASE: rentflow
+      MYSQL_USER: rentflow
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Configure MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Configure MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -urentflow rentflow -Nse 'SELECT 1'"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  api:
+    image: ${RENTFLOW_LITE_API_IMAGE:-rentflow-api:lite}
+    build:
+      context: ./backend
+      target: runtime
+    mem_limit: 384m
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Configure DATABASE_URL}
+      NODE_OPTIONS: --max-old-space-size=256
+      PUBLIC_ORIGIN: ${RENTFLOW_LITE_ORIGIN:-}
+      TRUST_PROXY_HOPS: 1
+      UPLOAD_DIR: /app/uploads
+    command:
+      - node
+      - -e
+      - |
+        const url = new URL(process.env.DATABASE_URL);
+        if (!url.searchParams.has('connection_limit')) url.searchParams.set('connection_limit', '5');
+        process.env.DATABASE_URL = url.href;
+        require('./dist/src/main.js');
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>process.exitCode=1)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    image: ${RENTFLOW_LITE_WEB_IMAGE:-rentflow-web:lite}
+    build:
+      context: ./web
+      args:
+        RENTFLOW_API_ORIGIN: http://api:3001
+    mem_limit: 384m
+    restart: unless-stopped
+    environment:
+      NODE_OPTIONS: --max-old-space-size=256
+    ports:
+      - "127.0.0.1:32513:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>process.exitCode=1)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    profiles: [tools]
+    image: rentflow-migrate:lite
+    build:
+      context: ./backend
+      target: migrate
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Configure DATABASE_URL}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  edge:
+    profiles: [lan]
+    image: caddy:2
+    mem_limit: 64m
+    restart: unless-stopped
+    environment:
+      RENTFLOW_LITE_ORIGIN: ${RENTFLOW_LITE_ORIGIN:-https://127.0.0.1:3444}
+      RENTFLOW_LITE_LAN_IP: ${RENTFLOW_LITE_LAN_IP:-127.0.0.1}
+      GOMEMLIMIT: 40MiB
+    ports:
+      - "${RENTFLOW_LITE_LAN_IP:-127.0.0.1}:3444:3444"
+    volumes:
+      - ./deploy/Caddyfile.lite:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
+  uploads:
+  caddy_data:

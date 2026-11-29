@@ -1,4 +1,16 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param(
+    [ValidateSet('Demo', 'Lite')][string]$Mode = 'Demo',
+    [switch]$Lan,
+    [switch]$Rebuild,
+    [string]$LanIp
+)
+if ($Mode -eq 'Lite') {
+    $ErrorActionPreference = 'Stop'
+    & (Join-Path $PSScriptRoot 'scripts/run-lite.ps1') -Lan:$Lan -Rebuild:$Rebuild -LanIp $LanIp
+    return
+}
+if ($Lan -or $LanIp) { throw 'Use -Mode Lite for LAN HTTPS.' }
+$ErrorActionPreference = 'Stop'
 $compose = Join-Path $PSScriptRoot 'compose.demo-v10.yml'
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Cần cài Docker Desktop và mở Docker Engine trước khi chạy.' }
 docker info *> $null

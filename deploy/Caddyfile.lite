@@ -1,0 +1,21 @@
+{
+    auto_https disable_redirects
+    default_sni {$RENTFLOW_LITE_LAN_IP}
+    servers {
+        protocols h1 h2
+    }
+}
+
+{$RENTFLOW_LITE_ORIGIN} {
+    tls internal
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+    }
+    @demo path /demo /demo/*
+    respond @demo 404
+    @api path /api/*
+    reverse_proxy @api api:3001
+    reverse_proxy web:3000
+}
