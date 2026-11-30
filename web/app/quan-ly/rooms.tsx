@@ -150,7 +150,7 @@ function RoomGallery({ roomId, roomCode, images, refresh }: {
     if (!file) return
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setFailed(true); setMessage('Chỉ nhận ảnh JPEG, PNG hoặc WebP.'); return }
     if (file.size > 8 * 1024 * 1024) { setFailed(true); setMessage('Ảnh gốc tối đa 8 MB.'); return }
-    if (!imageId && images.length >= 12) { setFailed(true); setMessage('Mỗi phòng lưu tối đa 12 ảnh.'); return }
+    if (!imageId && images.length >= 14) { setFailed(true); setMessage('Mỗi phòng lưu tối đa 14 ảnh.'); return }
     setBusy(true); setMessage('')
     setPreview(URL.createObjectURL(file))
     try {

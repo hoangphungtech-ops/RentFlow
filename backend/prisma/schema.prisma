@@ -87,6 +87,7 @@ model Lease {
 
 enum RoomStatus {
   AVAILABLE
+  UNKNOWN
   OCCUPIED
   MAINTENANCE
 }
@@ -116,7 +117,7 @@ enum InvoiceItemType {
 
 model Property {
   id          String   @id @default(uuid()) @db.Char(36)
-  ownerId     String   @db.Char(36)
+  ownerId     String?  @db.Char(36)
   name        String   @db.VarChar(150)
   address     String   @db.VarChar(255)
   description String?  @db.Text
@@ -126,7 +127,7 @@ model Property {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  owner        User          @relation("PropertyOwner", fields: [ownerId], references: [id])
+  owner        User?         @relation("PropertyOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   rooms        Room[]
   utilityRates UtilityRate[]
   access PropertyAccess[]
@@ -145,6 +146,8 @@ model Room {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
+  catalogueKey String? @unique @db.VarChar(30)
+  listingFees Json?
   listingStatus ListingStatus @default(DRAFT)
   listingTitle String? @db.VarChar(150)
   floorArea Decimal? @db.Decimal(7, 2)
@@ -406,6 +409,7 @@ enum ListingStatus {
   PENDING
   PUBLISHED
   REJECTED
+  HIDDEN
 }
 
 enum BookingStatus {

@@ -27,7 +27,7 @@ import { allow, atomic, audit, found, leaseScope, propertyScope } from './rules'
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const MAX_PIXELS = 24_000_000;
-const MAX_IMAGES_PER_ROOM = 12;
+const MAX_IMAGES_PER_ROOM = 14;
 const IMAGE_KEY = /^[0-9a-f-]{36}\.webp$/;
 
 export type UploadedImage = { buffer: Buffer; mimetype: string; size: number };

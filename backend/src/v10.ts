@@ -9,13 +9,32 @@ import { imagePath, optimizeImage, UploadedImage } from './room-images';
 import { allow, atomic, audit, day, found, id, label, leaseScope, meter, notify, parse, period, propertyScope, requireCondition } from './rules';
 
 const managerRoles = ['OWNER', 'MANAGER', 'STAFF'] as const;
-const openListing = { listingStatus: 'PUBLISHED', status: 'AVAILABLE', bookingRequests: { none: { holdFlag: 1 } } } as const;
+const publishedListing = { listingStatus: 'PUBLISHED' } as const;
+const requestRouting = { owner: { role: 'OWNER', lockedAt: null } } as const;
+const openListing = { ...publishedListing, status: 'AVAILABLE', property: requestRouting, bookingRequests: { none: { holdFlag: 1 } } } as const;
+const catalogueSelect = {
+  property: { select: { id: true, name: true, address: true, owner: { select: { role: true, lockedAt: true } } } },
+  bookingRequests: { where: { holdFlag: 1 }, select: { id: true }, take: 1 },
+} satisfies Prisma.RoomSelect;
 const imageSelect = { id: true, alt: true, isPrimary: true } as const;
 const listingSelect = {
   id: true, roomCode: true, baseRentPrice: true, maxOccupants: true, floorArea: true, listingTitle: true, amenities: true, status: true, listingStatus: true,
+  catalogueKey: true, listingFees: true,
   property: { select: { name: true, address: true, id: true } },
   images: { select: imageSelect, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
 } satisfies Prisma.RoomSelect;
+type CatalogueRoom = Prisma.RoomGetPayload<{ select: typeof listingSelect & typeof catalogueSelect }>;
+
+function catalogueRoom({ property, bookingRequests, ...room }: CatalogueRoom) {
+  const { owner, ...location } = property;
+  const reserved = room.status === 'AVAILABLE' && bookingRequests.length > 0;
+  const routed = owner?.role === 'OWNER' && owner.lockedAt === null;
+  return {
+    ...room, property: location, status: reserved ? 'RESERVED' : room.status,
+    canRequest: room.status === 'AVAILABLE' && !reserved && routed,
+    awaitingAssignment: room.status === 'AVAILABLE' && !reserved && !routed,
+  };
+}
 const bookingLinks = { room: { select: { id: true, roomCode: true, property: { select: { name: true, address: true } } } } };
 const maintenanceLinks = { lease: { select: { id: true, room: { select: { roomCode: true, propertyId: true, property: { select: { name: true } } } } } } };
 
@@ -218,7 +237,7 @@ return {
   @Post('manager/rooms/:id/listing')
   async publish(@Req() { actor }: SessionRequest, @Param('id', ParseUUIDPipe) roomId: string, @Body() body: unknown) {
     allow(actor, 'OWNER', 'MANAGER', 'STAFF');
-    const { floorArea, amenities, listingTitle } = parse(z.object({ listingTitle: label(150).optional(), floorArea: z.number().min(1).max(10000), amenities: label(500).optional() }).strict(), body);
+    const { floorArea, amenities, listingTitle } = parse(z.object({ listingTitle: label(150).optional(), floorArea: z.number().min(1).max(10000).optional(), amenities: label(500).optional() }).strict(), body);
     return atomic(async tx => {
       found(await tx.room.findFirst({ where: { id: roomId, property: propertyScope(actor) } }));
       const result = await tx.room.update({ where: { id: roomId }, data: { floorArea, amenities: amenities ?? null, listingTitle, listingStatus: 'PENDING' }, select: listingSelect });
@@ -231,18 +250,34 @@ return {
   async search(@Req() { actor }: SessionRequest, @Query() query: unknown) {
     allow(actor, 'RENTER');
     const { area, max, catalogue } = parse(z.object({ catalogue: z.literal('1').optional(), area: z.string().trim().max(120).optional(), max: z.coerce.number().int().min(0).max(9999999999).optional() }), query);
-    return db.room.findMany({ where: { ...(catalogue ? { listingStatus: 'PUBLISHED', bookingRequests: { none: { holdFlag: 1 } } } as const : openListing), property: area ? { OR: [{ name: { contains: area } }, { address: { contains: area } }] } : undefined, baseRentPrice: max === undefined ? undefined : { lte: max } }, select: listingSelect, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], take: 100 });
+    const rooms = await db.room.findMany({
+      where: {
+        ...(catalogue ? publishedListing : openListing),
+        property: {
+          ...(catalogue ? {} : requestRouting),
+          ...(area ? { OR: [{ name: { contains: area } }, { address: { contains: area } }] } : {}),
+        },
+        baseRentPrice: max === undefined ? undefined : { lte: max },
+      },
+      select: { ...listingSelect, ...catalogueSelect },
+      orderBy: [...(catalogue ? [{ catalogueKey: { sort: 'asc', nulls: 'last' } } as const] : []), { updatedAt: 'desc' }, { id: 'asc' }],
+      take: 100,
+    });
+    return rooms.map(catalogueRoom);
   }
 
   @Get('listings/:id')
   async listing(@Req() { actor }: SessionRequest, @Param('id', ParseUUIDPipe) roomId: string) {
     allow(actor, 'RENTER');
-    return found(await db.room.findFirst({ where: { id: roomId, ...openListing }, select: listingSelect }));
+    return catalogueRoom(found(await db.room.findFirst({
+      where: { id: roomId, ...publishedListing },
+      select: { ...listingSelect, ...catalogueSelect },
+    })));
   }
 
   @Get('listing-photos/:room/:photo')
   async listingPhoto(@Req() { actor }: SessionRequest, @Param('room', ParseUUIDPipe) roomId: string, @Param('photo', ParseUUIDPipe) photoId: string, @Res({ passthrough: true }) response: Response) {
-    const scope = actor.role === 'ADMIN' ? {} : actor.role === 'RENTER' ? { listingStatus: 'PUBLISHED' as const, bookingRequests: { none: { holdFlag: 1 } } } : { property: propertyScope(actor) };
+    const scope = actor.role === 'ADMIN' ? {} : actor.role === 'RENTER' ? publishedListing : { property: propertyScope(actor) };
     const image = found(await db.roomImage.findFirst({ where: { id: photoId, roomId, room: scope } }));
     response.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
     return new StreamableFile(createReadStream(imagePath(image.storageKey)), { type: image.mimeType, disposition: 'inline' });
@@ -264,6 +299,7 @@ return {
     allow(actor, 'RENTER');
     const data = parse(z.object({ kind: z.enum(['VIEW', 'RENT']), visitDate: day.optional(), note: label(500) }).strict(), body);
     return atomic(async tx => {
+      await tx.$queryRaw`SELECT id FROM Room WHERE id = ${roomId} FOR UPDATE`;
       found(await tx.room.findFirst({ where: { id: roomId, ...openListing } }));
       requireCondition(!await tx.bookingRequest.findFirst({ where: { roomId, userId: actor.id, kind: data.kind, status: { in: ['PENDING', 'APPROVED', 'CONFIRMED'] } } }), 'Bạn đã có yêu cầu đang xử lý.');
       return tx.bookingRequest.create({ data: { ...data, roomId, userId: actor.id } });
@@ -307,7 +343,10 @@ return {
     const { approve } = parse(z.object({ approve: z.boolean() }).strict(), body);
     return atomic(async tx => {
       const row = found(await tx.bookingRequest.findFirst({ where: { id: bookingId, status: { in: approve ? ['PENDING'] : ['PENDING', 'APPROVED', 'CONFIRMED'] }, room: { property: propertyScope(actor) } }, include: { room: true } }));
-      if (approve) requireCondition(row.room.status === 'AVAILABLE' && row.room.listingStatus === 'PUBLISHED', 'Phòng không còn nhận yêu cầu.');
+      if (approve) {
+        await tx.$queryRaw`SELECT id FROM Room WHERE id = ${row.roomId} FOR UPDATE`;
+        found(await tx.room.findFirst({ where: { id: row.roomId, ...openListing } }));
+      }
       const result = await tx.bookingRequest.update({ where: { id: bookingId }, data: { status: approve ? 'APPROVED' : 'REJECTED', holdFlag: approve && row.kind === 'RENT' ? 1 : null } });
       await audit(tx, actor, 'BOOKING_REVIEWED', bookingId, result.status);
       return result;
