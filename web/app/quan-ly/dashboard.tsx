@@ -12,31 +12,50 @@ import { RoomList } from './rooms'
 import { AdminForms } from './forms'
 import { OwnerOperations } from './owner-operations'
 import { VietQrBox } from '../vietqr'
+import { PrivatePaymentDocument, RegionSummary, TransferProofForm } from '../payment-tools'
 type Person = { id: string; fullName: string; propertyId: string }
 type RoomImage = { id: string; alt: string; mimeType: string; sizeBytes: number; width: number; height: number; isPrimary: boolean }
 type Room = { id: string; roomCode: string; status: string; baseRentPrice: string; maxOccupants: number; occupantCount: number; activeLeaseCount: number; images: RoomImage[] }
 type Lease = { id: string; roomId: string; room: { roomCode: string; propertyId: string }; rentAmount: string; startDate: string; endDate: string; status: string; depositAgreed: string; depositReceived: string; tenants: { representative: boolean; tenant: { id: string; fullName: string } }[] }
-type Payment = { id: string; method: string; status: string; amount: string }
+type Payment = { id: string; method: string; status: string; amount: string; reviewReason?: string | null
+  proof?: { reference: string; transferNote: string; transferredAt: string } | null; receipt?: { paymentId: string } | null }
 type Item = { id: string; description: string; meterStart: string | null; meterEnd: string | null; quantity: string; snapshotUnitPrice: string; lineTotal: string }
-type Invoice = { id: string; leaseId: string; billingPeriod: string; dueDate: string; totalAmount: string; paidAmount: string; remainingAmount: string; status: string; cancelReason: string | null }
+type Invoice = { payeeBankBin?: string | null; payeeAccountNo?: string | null; payeeAccountName?: string | null;
+  payeeNameVerified?: boolean | null; payeeCapturedAt?: string | null; id: string; leaseId: string; billingPeriod: string; dueDate: string; totalAmount: string; paidAmount: string; remainingAmount: string; status: string; cancelReason: string | null }
 type InvoiceDetail = Invoice & { items: Item[]; payments: Payment[] }
 type Ledger = Lease & {
-  room: Lease['room'] & { property: { id?: string; name: string; bankBin?: string | null; bankAccountNo?: string | null; bankAccountName?: string | null } }
+  room: Lease['room'] & { property: { id?: string; name: string; bankBin?: string | null; bankAccountNo?: string | null; bankAccountName?: string | null; bankNameVerified?: boolean | null } }
   invoices: InvoiceDetail[]
   handovers: { kind: string; date: string; condition: string; inventory: string; electric: string; water: string; notes: string | null; confirmedAt: string | null }[]
   settlement: { received: string; deduction: string; debtOffset: string; refund: string; reason: string; invoiceId?: string } | null
 }
+export type RegionCode = 'BINH_THANH' | 'PHU_NHUAN'
+const regionLabels: Record<RegionCode, string> = { BINH_THANH: 'Bình Thạnh', PHU_NHUAN: 'Phú Nhuận' }
+function invoicePayee(invoice: Invoice, property: Ledger['room']['property']) {
+  return invoice.payeeCapturedAt
+    ? { bankBin: invoice.payeeBankBin, bankAccountNo: invoice.payeeAccountNo, bankAccountName: invoice.payeeAccountName, bankNameVerified: invoice.payeeNameVerified }
+    : property
+}
 export type Overview = {
   demo?: boolean
+  regionFilter?: RegionCode
+  financePermissions?: { propertyId: string; canIssueInvoice: boolean; canReviewPayment: boolean }[]
   actor: { fullName: string; role: string; email: string; username: string | null }; tenants: Person[]; leases: Lease[]; invoices: (Invoice & { _count: { payments: number } })[];
-  properties: { id: string; name: string; address: string; rooms: Room[]; utilityRates: { id: string; serviceName: string; unitPrice: string; unit: string; effectiveFrom: string }[] }[];
+  properties: { id: string; name: string; address: string; regionCode?: RegionCode | null; rooms: Room[]; utilityRates: { id: string; serviceName: string; unitPrice: string; unit: string; effectiveFrom: string }[] }[];
   notifications: { id: string; message: string }[]
 }
 export type Write = (path: string, body: Record<string, unknown>) => Promise<void>
 const date = (value: string) => new Date(value).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
 const localDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
-const labels: Record<string, string> = { UNKNOWN: 'Chưa xác nhận', AVAILABLE: 'Trống', OCCUPIED: 'Đang thuê', MAINTENANCE: 'Bảo trì', ACTIVE: 'Đang thuê', DRAFT: 'Nháp', EXPIRED: 'Hết hạn', TERMINATED: 'Đã trả phòng', CASH: 'Tiền mặt', TRANSFER: 'Chuyển khoản', DEPOSIT: 'Bù cọc', PENDING: 'Chờ xác nhận', CONFIRMED: 'Đã xác nhận', REVERSED: 'Đã đảo', ISSUED: 'Chưa thu', PARTIALLY_PAID: 'Thu một phần', PAID: 'Đã thu đủ', CANCELLED: 'Đã hủy' }
+const labels: Record<string, string> = { UNKNOWN: 'Chưa xác nhận', AVAILABLE: 'Trống', OCCUPIED: 'Đang thuê', MAINTENANCE: 'Bảo trì', ACTIVE: 'Đang thuê', DRAFT: 'Nháp', EXPIRED: 'Hết hạn', TERMINATED: 'Đã trả phòng', CASH: 'Tiền mặt', TRANSFER: 'Chuyển khoản', DEPOSIT: 'Bù cọc', PENDING: 'Chờ xác nhận', CONFIRMED: 'Đã xác nhận', REVERSED: 'Đã đảo', ISSUED: 'Chưa thu', PARTIALLY_PAID: 'Thu một phần', PAID: 'Đã thanh toán', CANCELLED: 'Đã hủy', INVALID: 'Giao dịch không hợp lệ', OVERDUE: 'Quá hạn', UNPAID: 'Chưa thanh toán' }
 const invoiceBalance = (invoice: Invoice) => invoice.status === 'CANCELLED' ? 0 : Number(invoice.remainingAmount)
+
+function invoiceStatus(invoice: Invoice, pending: boolean) {
+  if (invoice.status === 'CANCELLED' || invoice.status === 'PAID') return invoice.status
+  if (pending) return 'PENDING'
+  if (invoiceBalance(invoice) > 0 && Date.parse(invoice.dueDate) < Date.now()) return 'OVERDUE'
+  return invoice.status === 'ISSUED' ? 'UNPAID' : invoice.status
+}
 
 function InvoiceBadge({ status }: { status: string }) {
   return <span className={'badge badge-' + status.toLowerCase()}>{labels[status] ?? status}</span>
@@ -51,7 +70,19 @@ function InvoiceItems({ items }: { items: Item[] }) {
 export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'owner' | 'staff' | 'accountant' } = {}) {
   const [signedIn, setSignedIn] = useState(false)
   const token = ''
-  const [overview, setOverview] = useState<Overview>()
+  const [allOverview, setOverview] = useState<Overview>()
+  const [region, setRegion] = useState<RegionCode | ''>('')
+  const availableRegions = [...new Set(allOverview?.properties.flatMap(property => property.regionCode ? [property.regionCode] : []) ?? [])]
+  const overview = !region || !allOverview ? allOverview : (() => {
+    const properties = allOverview.properties.filter(property => property.regionCode === region)
+    const propertyIds = new Set(properties.map(property => property.id))
+    const leases = allOverview.leases.filter(lease => propertyIds.has(lease.room.propertyId))
+    const leaseIds = new Set(leases.map(lease => lease.id))
+    return { ...allOverview, regionFilter: region, properties, leases,
+      invoices: allOverview.invoices.filter(invoice => leaseIds.has(invoice.leaseId)),
+      tenants: allOverview.tenants.filter(tenant => propertyIds.has(tenant.propertyId)),
+    }
+  })()
   const [ledger, setLedger] = useState<Ledger>()
   const [current, setCurrent] = useState('')
   const [tab, setTab] = useState(portal === 'user' ? 'Tìm phòng' : 'Tổng quan')
@@ -115,10 +146,12 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
   const role = overview?.actor.role
   const renter = role === 'RENTER'
   const canConfirm = role === 'OWNER' || role === 'ACCOUNTANT'
+  const ledgerCanReview = canConfirm || (role === 'MANAGER' && Boolean(overview?.financePermissions?.some(
+    grant => grant.propertyId === ledger?.room.property.id && grant.canReviewPayment)))
   const rooms = overview?.properties.flatMap(property => property.rooms) ?? []
   const unpaid = overview?.invoices.filter(row => invoiceBalance(row) > 0) ?? []
   const latestInvoice = overview?.invoices.filter(invoice => invoice.status !== 'CANCELLED')
-    .reduce<Invoice | undefined>((latest, invoice) => !latest || invoice.billingPeriod > latest.billingPeriod ? invoice : latest, undefined)
+    .reduce<Overview['invoices'][number] | undefined>((latest, invoice) => !latest || invoice.billingPeriod > latest.billingPeriod ? invoice : latest, undefined)
   const printInvoice = ledger?.invoices.find(invoice => invoice.id === printId)
   const now = new Date()
   const today = localDay.format(now)
@@ -151,6 +184,7 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
   const activePortal = portal ?? (renter ? 'user' : 'owner')
   const tabs = tabsByPortal[activePortal]
   function selectTab(item: string, status = '', onlyDebt = false) {
+    if (portal === 'user' && item === 'Thông báo') void refresh()
     setRoomStatus(status)
     setDebtOnly(onlyDebt)
     setTab(item)
@@ -183,10 +217,19 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
       {overview && <>
         {!portal && <nav aria-label="Quản lý">{tabs.map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => selectTab(item)}>{item}</button>)}</nav>}
         <h1>{portal === 'user' ? ({ 'Tìm phòng': 'Tìm phòng phù hợp', 'Yêu cầu của tôi': 'Yêu cầu đặt phòng của tôi', 'Trao đổi': 'Hộp thư trao đổi' } as Record<string, string>)[tab] ?? tab : portal === 'owner' && tab === 'Tổng quan' ? 'Tổng quan vận hành' : tab}</h1>
-        {portal && portal !== 'accountant' && <PortalSection key={tab} tab={tab} role={portal === 'user' ? 'user' : 'manager'} overview={overview} refresh={refresh} navigate={selectTab} />}
+        {(role === 'OWNER' || role === 'MANAGER') && availableRegions.length > 0 && <label className="region-selection">
+          Khu vực <select aria-label="Khu vực" value={region} onChange={event => {
+            setRegion(event.target.value as RegionCode | ''); selectTab(tab)
+          }}>
+            <option value="">Tất cả khu vực được giao</option>
+            {availableRegions.map(code => <option key={code} value={code}>{regionLabels[code]}</option>)}
+          </select>
+        </label>}
+        {portal && portal !== 'accountant' && <PortalSection key={tab + region} tab={tab} role={portal === 'user' ? 'user' : 'manager'} overview={overview} refresh={refresh} navigate={selectTab} />}
         {tab === 'Cài đặt' && <AccountSettings actor={overview.actor} properties={overview.properties} tenants={overview.tenants} signedOut={signOut} />}
         {tab === 'Tổng quan' && <>
-          {portal === 'owner' && <OwnerOperations occupied={rooms.filter(room => room.status === 'OCCUPIED').length}
+          {(role === 'OWNER' || role === 'MANAGER') && <RegionSummary selected={region || undefined} />}
+          {portal === 'owner' && <OwnerOperations key={region} region={region || undefined} occupied={rooms.filter(room => room.status === 'OCCUPIED').length}
             total={rooms.length} available={rooms.filter(room => room.status === 'AVAILABLE').length} unpaid={unpaid.length}
             balance={unpaid.reduce((sum, row) => sum + invoiceBalance(row), 0)} onOpen={selectTab} />}
           {portal !== 'owner' && <div className="tiles">
@@ -250,8 +293,14 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
         {tab === 'Điện nước' && overview.properties.map(property => <section key={property.id} className="card"><h2>{property.name}</h2>{property.utilityRates.map(rate =>
           <p key={rate.id}>{rate.serviceName} · {vnd(rate.unitPrice)}/{rate.unit} · {date(rate.effectiveFrom)}</p>)}</section>)}
         {tab === 'Thông báo' && (overview.notifications.length ? <ul>{overview.notifications.map(row => <li key={row.id}>{row.message}</li>)}</ul> : <p>Chưa có thông báo.</p>)}
+        {portal === 'user' && tab === 'Hóa đơn & thanh toán' && <div className="tiles payment-totals">
+          <article><h2>Còn phải thanh toán</h2><strong>{vnd(unpaid.reduce((sum, row) => sum + invoiceBalance(row), 0))}</strong></article>
+          <article><h2>Đã thanh toán</h2><strong>{vnd(overview.invoices.reduce((sum, row) => sum + Number(row.paidAmount), 0))}</strong></article>
+          <article><h2>Sắp đến hạn</h2><strong>{unpaid.filter(row => Date.parse(row.dueDate) >= Date.now() && Date.parse(row.dueDate) <= Date.now() + 7 * 86400_000).length}</strong></article>
+          <article><h2>Quá hạn</h2><strong>{unpaid.filter(row => Date.parse(row.dueDate) < Date.now()).length}</strong></article>
+        </div>}
         {portal === 'user' && tab === 'Hóa đơn & thanh toán' && latestInvoice && <section className="renter-invoice-summary">
-          <div><h2>Kỳ {latestInvoice.billingPeriod}</h2><InvoiceBadge status={latestInvoice.status} /></div>
+          <div><h2>Kỳ {latestInvoice.billingPeriod}</h2><InvoiceBadge status={invoiceStatus(latestInvoice, latestInvoice._count.payments > 0)} /></div>
           <strong>{vnd(invoiceBalance(latestInvoice))}</strong><p>Hạn thanh toán {date(latestInvoice.dueDate)}</p>
           <button className="ghost" onClick={() => open(latestInvoice.leaseId, true, latestInvoice.id, true)}>Xem chi tiết từng khoản</button>
         </section>}
@@ -296,32 +345,54 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
               <strong>Hoàn cọc {vnd(ledger.settlement.refund)}</strong></> : <p>Chưa chốt quyết toán.</p>}
           </details>}
           {ledger.invoices.map(invoice => <article className="invoice" id={'invoice-' + invoice.id} key={invoice.id}>
-            <div className="invoice-head"><h3>Hóa đơn {invoice.billingPeriod} <InvoiceBadge status={invoice.status} /></h3><button type="button" className="ghost no-print" onClick={() => {
+            <div className="invoice-head"><h3>Hóa đơn {invoice.billingPeriod} <InvoiceBadge status={invoiceStatus(invoice, invoice.payments.some(payment => payment.status === 'PENDING'))} /></h3><button type="button" className="ghost no-print" onClick={() => {
               flushSync(() => setPrintId(invoice.id))
               window.print()
             }}>In / Lưu PDF</button></div>
             <p>Tổng {vnd(invoice.totalAmount)} · Đã thu {vnd(invoice.paidAmount)} · Còn nợ {vnd(invoiceBalance(invoice))}</p>
+            {['OWNER', 'MANAGER', 'RENTER'].includes(role ?? '') && <PrivatePaymentDocument
+              path={'invoices/' + invoice.id + '/pdf'} label="hóa đơn" filename={'hoa-don-' + invoice.id + '.pdf'} />}
+            {invoiceBalance(invoice) > 0 && ['OWNER', 'MANAGER'].includes(role ?? '') && <Action
+              title="Nhắc người thuê" button="Gửi nhắc thanh toán" submit={() => write('invoices/' + invoice.id + '/remind', {})} />}
             {invoice.cancelReason && <p>Lý do hủy: {invoice.cancelReason}</p>}
             {invoice.status !== "CANCELLED" && <MeterPhotos invoiceId={invoice.id} />}
             <details open={invoice.id === expandedInvoiceId || undefined}><summary>Xem cách tính</summary>
               <div className="table-wrap"><InvoiceItems items={invoice.items} /></div>
               <h4>Lịch sử thanh toán</h4>
               {invoice.payments.map(payment => <div key={payment.id}><p>{labels[payment.method]} · {vnd(payment.amount)} · {labels[payment.status]}</p>
-                {['OWNER', 'ACCOUNTANT'].includes(role ?? '') && payment.method !== 'DEPOSIT' && payment.status === 'PENDING' && <Action title="Xác nhận khoản thu" submit={values => write('payments/' + payment.id + '/confirm', values)} />}
+                {payment.reviewReason && <p>{payment.reviewReason}</p>}
+                {payment.proof && ['OWNER', 'MANAGER', 'RENTER'].includes(role ?? '') && <>
+                  <p>Mã giao dịch {payment.proof.reference} · {date(payment.proof.transferredAt)}</p>
+                  <PrivatePaymentDocument path={'payments/' + payment.id + '/proof'} label="ảnh chứng từ" filename={'chung-tu-' + payment.id + '.webp'} image />
+                </>}
+                {payment.receipt && payment.status === 'CONFIRMED' && ['OWNER', 'MANAGER', 'RENTER'].includes(role ?? '') &&
+                  <PrivatePaymentDocument path={'payments/' + payment.id + '/receipt.pdf'} label="biên lai" filename={'bien-lai-' + payment.id + '.pdf'} />}
+                {ledgerCanReview && payment.method !== 'DEPOSIT' && payment.status === 'PENDING' &&
+                  <Action title="Xác nhận khoản thu" button="Xác nhận khoản thu" fields={payment.proof ? [
+                    field('amount', 'Số tiền đối soát', 'number'), field('reference', 'Mã giao dịch đã đối soát'),
+                  ] : []} submit={values => write('payments/' + payment.id + '/confirm', values)} />}
+                {ledgerCanReview && payment.proof && payment.status === 'PENDING' &&
+                  <Action title="Từ chối giao dịch" button="Từ chối giao dịch" fields={[field('reason', 'Lý do không hợp lệ')]}
+                    submit={values => write('payments/' + payment.id + '/reject', values)} />}
                 {['OWNER', 'ACCOUNTANT'].includes(role ?? '') && payment.method !== 'DEPOSIT' && payment.status === 'CONFIRMED' && <Action title="Đảo khoản thu" fields={[field('reason', 'Lý do')]} submit={values => write('payments/' + payment.id + '/reverse', values)} />}
               </div>)}
             </details>
             {invoiceBalance(invoice) > 0 && invoice.status !== 'CANCELLED' && (
+           <details open={invoice.id === expandedInvoiceId || undefined}><summary>Thanh toán qua VietQR</summary>
            <VietQrBox
-             bankBin={ledger.room.property.bankBin}
-             bankAccountNo={ledger.room.property.bankAccountNo}
-             bankAccountName={ledger.room.property.bankAccountName}
+             {...invoicePayee(invoice, ledger.room.property)}
+             invoiceId={invoice.id}
              amount={invoiceBalance(invoice)}
              roomCode={ledger.room.roomCode}
              billingPeriod={invoice.billingPeriod}
            />
+           </details>
          )}
-            {invoiceBalance(invoice) > 0 && ['OWNER', 'ACCOUNTANT', 'RENTER'].includes(role ?? '') && <Action title="Báo thanh toán" fields={[field('amount','Số tiền','number'), select('method','Phương thức',[['TRANSFER','Chuyển khoản'],['CASH','Tiền mặt']])]} submit={async values => {
+            {invoiceBalance(invoice) > 0 && role === 'RENTER' && invoicePayee(invoice, ledger.room.property).bankBin && <TransferProofForm
+              invoiceId={invoice.id} maximum={invoiceBalance(invoice)} onSaved={async () => {
+                await refresh(); setLedger(await api<Ledger>('leases/' + ledger.id + '/ledger'))
+              }} />}
+            {invoiceBalance(invoice) > 0 && ['OWNER', 'ACCOUNTANT'].includes(role ?? '') && <Action title="Báo thanh toán" fields={[field('amount','Số tiền','number'), select('method','Phương thức',[['TRANSFER','Chuyển khoản'],['CASH','Tiền mặt']])]} submit={async values => {
               const key = invoice.id + ':' + values.amount + ':' + values.method
               const requestKey = paymentRequest.current.get(key) ?? crypto.randomUUID()
               paymentRequest.current.set(key, requestKey)
@@ -352,11 +423,10 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
       {printInvoice.cancelReason && <p>Lý do hủy: {printInvoice.cancelReason}</p>}
       <InvoiceItems items={printInvoice.items} />
       <p>Tổng {vnd(printInvoice.totalAmount)} · Đã thu {vnd(printInvoice.paidAmount)} · <strong>Còn nợ {vnd(invoiceBalance(printInvoice))}</strong></p>
-    {invoiceBalance(printInvoice) > 0 && printInvoice.status !== 'CANCELLED' && ledger.room.property.bankBin && ledger.room.property.bankAccountNo && (
+    {invoiceBalance(printInvoice) > 0 && printInvoice.status !== 'CANCELLED' && invoicePayee(printInvoice, ledger.room.property).bankBin && (
         <VietQrBox
-          bankBin={ledger.room.property.bankBin}
-          bankAccountNo={ledger.room.property.bankAccountNo}
-          bankAccountName={ledger.room.property.bankAccountName}
+          {...invoicePayee(printInvoice, ledger.room.property)}
+          invoiceId={printInvoice.id}
           amount={invoiceBalance(printInvoice)}
           roomCode={ledger.room.roomCode}
           billingPeriod={printInvoice.billingPeriod}

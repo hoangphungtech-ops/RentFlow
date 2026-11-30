@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { api, vnd } from '../shared'
+import type { RegionCode } from './dashboard'
 
 type Metrics = {
     year: number
@@ -15,7 +16,8 @@ type Metrics = {
   }[]
 }
 
-export function OwnerOperations({ occupied, total, available, unpaid, balance, onOpen }: {
+export function OwnerOperations({ occupied, total, available, unpaid, balance, onOpen, region }: {
+  region?: RegionCode
   occupied: number; total: number; available: number; unpaid: number; balance: number
   onOpen: (tab: string, status?: string, debtOnly?: boolean) => void
 }) {
@@ -26,14 +28,14 @@ export function OwnerOperations({ occupied, total, available, unpaid, balance, o
   const [historyError, setHistoryError] = useState('')
   useEffect(() => {
     let active = true
-    void api<Metrics>('v10/owner/operations').then(data => { if (active) setMetrics(data) })
+    void api<Metrics>('v10/owner/operations' + (region ? '?region=' + region : '')).then(data => { if (active) setMetrics(data) })
       .catch(failure => { if (active) setError(failure.message) })
     return () => { active = false }
   }, [])
   useEffect(() => {
     if (!metrics || !selectedYear || Number(selectedYear) === metrics.year) return
     let active = true
-    void api<Metrics>('v10/owner/operations?year=' + encodeURIComponent(selectedYear))
+    void api<Metrics>('v10/owner/operations?year=' + encodeURIComponent(selectedYear) + (region ? '&region=' + region : ''))
       .then(data => { if (active) setHistory(data) })
       .catch(failure => { if (active) setHistoryError(failure.message) })
     return () => { active = false }

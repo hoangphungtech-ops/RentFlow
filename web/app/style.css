@@ -328,9 +328,13 @@ details{border:1px solid var(--line);border-radius:.5rem;padding:.65rem;margin:.
 .rental-card footer button { flex: 1 1 auto; }
 .rental-dialog { max-width: min(820px, calc(100vw - 1rem)); }
 .room-photo-viewer { background: #f4f8f6; border-radius: .6rem; padding: .55rem; }
-.room-photo-window { height: min(52vh, 460px); overflow: auto; background: #162820; border-radius: .4rem; color: #fff; }
+.room-photo-window { height: min(52vh, 460px); overflow: hidden; background: #162820; border-radius: .4rem; color: #fff; }
 .room-photo-window img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.room-photo-window.zoomed img { width: 165%; height: 165%; max-width: none; }
+.room-photo-window img { transform-origin: center; user-select: none; pointer-events: none; }
+.room-photo-window { touch-action: none; }
+.room-photo-window[data-pannable="true"] { cursor: grab; }
+.room-photo-window[data-dragging="true"] { cursor: grabbing; }
+.room-photo-controls output[aria-label="Tỷ lệ zoom"] { min-width: 3.6rem; }
 .room-photo-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .35rem; margin-top: .55rem; }
 .room-photo-viewer.expanded, .room-photo-viewer:fullscreen { position: fixed; inset: 0; z-index: 2; background: #f4f8f6; overflow: auto; }
 .room-photo-viewer.expanded .room-photo-window, .room-photo-viewer:fullscreen .room-photo-window { height: calc(100dvh - 10rem); }
@@ -342,7 +346,6 @@ details{border:1px solid var(--line);border-radius:.5rem;padding:.65rem;margin:.
 .room-photo-controls output { min-width: 3rem; text-align: center; font-variant-numeric: tabular-nums; }
 .room-photo-window > p, .room-photo-window > div { padding: .7rem; }
 .room-photo-stage { position: relative; }
-.room-photo-window:not(.zoomed) { touch-action: pan-y pinch-zoom; }
 .room-photo-arrow { position: absolute; top: 50%; translate: 0 -50%; z-index: 1; display: grid; place-items: center; width: 2.85rem; height: 2.85rem; padding: 0; border: 1px solid #ffffffb0; border-radius: 50%; background: #142b24df; color: #fff; font-size: 2rem; font-weight: 500; line-height: 1; }
 .room-photo-arrow.previous { left: .5rem; }
 .room-photo-arrow.next { right: .5rem; }
@@ -352,3 +355,31 @@ details{border:1px solid var(--line);border-radius:.5rem;padding:.65rem;margin:.
   .room-photo-window { height: min(41vh, 420px); }
   .room-photo-viewer:is(.expanded, :fullscreen) .room-photo-window { height: calc(100dvh - 10rem); }
 }
+
+.booking-list { display: grid; gap: .8rem; margin-top: .75rem; }
+.booking-states { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .8rem; }
+.booking-states button[aria-pressed="true"] { background: #0e664d; color: white; }
+.booking-filter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .6rem; }
+.booking-filter-fields input, .booking-filter-fields select { width: 100%; min-width: 0; }
+.booking-record-main { display: flex; align-items: flex-start; gap: 1rem; }
+.booking-cover { width: min(27%, 180px); aspect-ratio: 4 / 3; object-fit: cover; border-radius: .55rem; }
+.booking-record h2 { margin: .35rem 0; }
+.booking-record-main p { margin: .25rem 0; }
+.booking-id { overflow-wrap: anywhere; color: #476056; font-size: .8rem; }
+.booking-record dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .65rem; }
+.booking-record dt { font-size: .81rem; color: #435a51; font-weight: 700; }
+.booking-record dd { margin: .15rem 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.booking-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-bottom: .55rem; }
+.booking-actions > form { flex: 1 1 14rem; }
+.booking-record [data-booking-status="PENDING"] { background: #fff0ad; color: #614400; }
+.booking-record [data-booking-status="REJECTED"] { background: #ffe1d7; color: #8b321a; }
+.booking-record [data-booking-status="CANCELLED"] { background: #ebedf0; color: #3f4955; }
+@media (max-width: 520px) { .booking-record-main { flex-wrap: wrap; } .booking-cover { width: 100%; max-height: 165px; } }
+
+.region-selection { display: flex; align-items: center; gap: .6rem; margin: .25rem 0 1rem; }
+.region-selection select { width: auto; max-width: 100%; }
+
+.payment-doc-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+.payment-document iframe { width: 100%; min-height: 60vh; border: 1px solid #d2e4da; }
+.payment-document img { display: block; max-width: min(100%, 34rem); max-height: 34rem; object-fit: contain; }
+.payment-totals { margin-bottom: 1rem; }

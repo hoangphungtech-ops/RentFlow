@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Param, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db, matchesPassword, SessionGuard, SessionRequest } from './auth';
-import { allow, atomic, audit, day, decimal, found, id, label, leaseScope, meter, money, notify, parse, period, propertyScope, requireCondition } from './rules';
-import { balance, changePayment, invoiceFor } from './finance';
+import { allow, atomic, audit, day, decimal, found, id, label, leaseScope, meter, money, notify, parse, period, propertyRegion, propertyScope, regionCode, requireCondition } from './rules';
+import { balance, changePayment, invoiceFor, requireLeaseFinance } from './finance';
 
 @Controller()
 export class PublicController {
@@ -48,12 +48,14 @@ export class RentalController {
   }
 
   @Get('overview')
-  async overview(@Req() { actor }: SessionRequest) {
-    const scope = leaseScope(actor);
-    const canSeeCancelled = actor.role === 'OWNER' || actor.role === 'ACCOUNTANT';
+  async overview(@Req() { actor }: SessionRequest, @Query('region') region?: string) {
+    const regionWhere = propertyRegion(parse(regionCode.optional(), region));
+    const propertyWhere = { ...propertyScope(actor), ...regionWhere };
+    const scope = { AND: [leaseScope(actor), { room: { property: regionWhere } }] };
+    const canSeeCancelled = actor.role !== 'STAFF';
     if (actor.role === 'RENTER') await this.remindDue(actor.id);
     const [properties, leases, invoices, notifications] = await Promise.all([
-      db.property.findMany({ where: propertyScope(actor), include: {
+      db.property.findMany({ where: propertyWhere, include: {
         rooms: { orderBy: { roomCode: 'asc' }, include: {
           images: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
           leases: { where: { status: { in: ['ACTIVE', 'EXPIRED'] } }, select: {
@@ -70,7 +72,11 @@ export class RentalController {
       }),
       db.notification.findMany({ where: { userId: actor.id }, orderBy: { createdAt: 'desc' }, take: 50 }),
     ]);
-    const tenants = await db.tenant.findMany({ where: { property: propertyScope(actor) }, select: { id: true, propertyId: true, fullName: true } });
+    const tenants = await db.tenant.findMany({ where: { property: propertyWhere }, select: { id: true, propertyId: true, fullName: true } });
+    const financePermissions = actor.role === 'MANAGER' ? await db.propertyAccess.findMany({
+      where: { userId: actor.id, property: propertyWhere },
+      select: { propertyId: true, canIssueInvoice: true, canReviewPayment: true },
+    }) : [];
     const roomProperties = properties.map(property => ({
       ...property,
       rooms: property.rooms.map(room => {
@@ -81,7 +87,7 @@ export class RentalController {
         return { ...roomData, occupantCount: movedIn && !movedOut ? lease.tenants.length : 0, activeLeaseCount: room.leases.length };
       }),
     }));
-    return { actor, demo: process.env.RENTFLOW_V10_DEMO === '1' && process.env.NODE_ENV !== 'production', properties: roomProperties, leases: actor.role === 'STAFF' ? leases.map(row => ({ ...row, rentAmount: null, depositAgreed: null, depositReceived: null })) : leases, invoices, notifications, tenants };
+    return { actor, demo: process.env.RENTFLOW_V10_DEMO === '1' && process.env.NODE_ENV !== 'production', properties: roomProperties, leases: actor.role === 'STAFF' ? leases.map(row => ({ ...row, rentAmount: null, depositAgreed: null, depositReceived: null })) : leases, invoices, notifications, tenants, financePermissions };
   }
 
   private async remindDue(userId: string) {
@@ -100,11 +106,31 @@ export class RentalController {
   @Post('properties')
   async property(@Req() { actor }: SessionRequest, @Body() body: unknown) {
     allow(actor, 'OWNER');
-    const data = parse(z.object({ name: label(150), address: label(255) }), body);
+    const data = parse(z.object({ name: label(150), address: label(255), regionCode: regionCode.optional() }), body);
     return atomic(async tx => {
       const property = await tx.property.create({ data: { ...data, ownerId: actor.id } });
       await audit(tx, actor, 'PROPERTY_CREATED', property.id);
       return property;
+    });
+  }
+
+  @Post('properties/:propertyId/finance-permissions')
+  async financePermissions(@Req() { actor }: SessionRequest, @Param('propertyId') propertyId: string, @Body() body: unknown) {
+    allow(actor, 'OWNER');
+    const input = parse(z.object({
+      username: label(120), canIssueInvoice: z.boolean(), canReviewPayment: z.boolean(),
+    }).strict(), body);
+    return atomic(async tx => {
+      const grant = found(await tx.propertyAccess.findFirst({
+        where: { propertyId, property: propertyScope(actor), user: { username: input.username, role: 'MANAGER', lockedAt: null } },
+      }));
+      const result = await tx.propertyAccess.update({
+        where: { propertyId_userId: { propertyId, userId: grant.userId } },
+        data: { canIssueInvoice: input.canIssueInvoice, canReviewPayment: input.canReviewPayment },
+      });
+      await audit(tx, actor, 'PROPERTY_FINANCE_PERMISSIONS', propertyId, JSON.stringify({ manager: input.username,
+        canIssueInvoice: input.canIssueInvoice, canReviewPayment: input.canReviewPayment }));
+      return result;
     });
   }
 
@@ -263,14 +289,16 @@ export class RentalController {
 
   @Get('leases/:leaseId/ledger')
   async ledger(@Req() { actor }: SessionRequest, @Param('leaseId') leaseId: string) {
-    const canSeeCancelled = actor.role === 'OWNER' || actor.role === 'ACCOUNTANT';
+    const canSeeCancelled = actor.role !== 'STAFF';
     const ledger = found(await db.lease.findFirst({
       where: { id: leaseId, ...leaseScope(actor) },
       include: {
-        room: { select: { roomCode: true, property: { select: { id: true, name: true, bankBin: true, bankAccountNo: true, bankAccountName: true } } } },
+        room: { select: { roomCode: true, property: { select: { id: true, name: true, bankBin: true, bankAccountNo: true, bankAccountName: true, bankNameVerified: true, regionCode: true, address: true } } } },
         tenants: { select: { representative: true, tenant: { select: { fullName: true } } } },
         handovers: true, settlement: true,
-        invoices: { where: { status: { notIn: canSeeCancelled ? ['DRAFT'] : ['DRAFT', 'CANCELLED'] } }, include: { items: true, payments: true }, orderBy: [{ billingPeriod: 'desc' }, { createdAt: 'desc' }] },
+        invoices: { where: { status: { notIn: canSeeCancelled ? ['DRAFT'] : ['DRAFT', 'CANCELLED'] } }, include: { items: true, payments: { include: {
+          proof: { select: { reference: true, transferNote: true, transferredAt: true } }, receipt: { select: { paymentId: true, issuedAt: true } },
+        } } }, orderBy: [{ billingPeriod: 'desc' }, { createdAt: 'desc' }] },
       },
     }));
     if (actor.role !== 'STAFF') return ledger;
@@ -304,10 +332,13 @@ export class RentalController {
 
   @Post('leases/:leaseId/invoices')
   async issue(@Req() { actor }: SessionRequest, @Param('leaseId') leaseId: string, @Body() body: unknown) {
-    allow(actor, 'OWNER', 'ACCOUNTANT');
-    const data = parse(z.object({ billingPeriod: period, dueDate: day.transform(value => new Date(+value + 86400_000 - 1)) }), body);
+    allow(actor, 'OWNER', 'ACCOUNTANT', 'MANAGER');
+    const data = parse(z.object({ billingPeriod: period, dueDate: day.transform(value => new Date(+value + 86400_000 - 1)),
+      surcharge: money.optional(), discount: money.optional(),
+    }), body);
     return atomic(async tx => {
-      const lease = found(await tx.lease.findFirst({ where: { id: leaseId, ...leaseScope(actor) }, include: { room: true } }));
+      const lease = found(await tx.lease.findFirst({ where: { id: leaseId, ...leaseScope(actor) }, include: { room: { include: { property: true } } } }));
+      await requireLeaseFinance(tx, actor, lease.id, 'canIssueInvoice');
       requireCondition(lease.status === 'ACTIVE' || lease.status === 'EXPIRED', 'Hợp đồng chưa giữ phòng');
       const firstDayUtc = new Date(data.billingPeriod + '-01T00:00:00Z');
       const cutoff = new Date(+firstDayUtc - 7 * 3600_000);
@@ -320,16 +351,21 @@ export class RentalController {
       const water = rates.find(rate => rate.serviceType === 'WATER');
       const service = rates.find(rate => rate.serviceType === 'SERVICE');
       requireCondition(electric && water, 'Cần đơn giá điện và nước đầu kỳ');
+      const { surcharge, discount, ...invoiceData } = data;
       const items = [
         { itemType: 'RENT' as const, description: 'Tiền phòng', quantity: decimal(1), snapshotUnitPrice: lease.rentAmount },
         { itemType: 'ELECTRICITY' as const, description: electric.serviceName, quantity: reading.electricNew.minus(reading.electricOld), snapshotUnitPrice: electric.unitPrice, meterStart: reading.electricOld, meterEnd: reading.electricNew },
         { itemType: 'WATER' as const, description: water.serviceName, quantity: reading.waterNew.minus(reading.waterOld), snapshotUnitPrice: water.unitPrice, meterStart: reading.waterOld, meterEnd: reading.waterNew },
         ...(service ? [{ itemType: 'SERVICE' as const, description: service.serviceName, quantity: decimal(1), snapshotUnitPrice: service.unitPrice }] : []),
+        ...(surcharge ? [{ itemType: 'OTHER' as const, description: 'Phụ phí khác', quantity: decimal(1), snapshotUnitPrice: decimal(surcharge) }] : []),
+        ...(discount ? [{ itemType: 'OTHER' as const, description: 'Giảm trừ', quantity: decimal(1), snapshotUnitPrice: decimal(-discount) }] : []),
       ].map(item => ({ ...item, lineTotal: item.quantity.mul(item.snapshotUnitPrice).toDecimalPlaces(0, 4) }));
       requireCondition(items.every(item => item.quantity.gte(0)), 'Chỉ số điện nước không hợp lệ');
       const totalAmount = items.reduce((sum, item) => sum.plus(item.lineTotal), decimal(0));
       requireCondition(totalAmount.gt(0) && totalAmount.lte(9999999999), 'Tổng hóa đơn ngoài giới hạn');
-      const invoice = await tx.invoice.create({ data: { ...data, leaseId, totalAmount, remainingAmount: totalAmount, status: 'ISSUED', issuedAt: new Date(), items: { create: items } }, include: { items: true } });
+      const invoice = await tx.invoice.create({ data: { ...invoiceData, leaseId, totalAmount, remainingAmount: totalAmount,
+        payeeCapturedAt: new Date(), payeeBankBin: lease.room.property.bankBin, payeeAccountNo: lease.room.property.bankAccountNo,
+        payeeAccountName: lease.room.property.bankAccountName, payeeNameVerified: lease.room.property.bankNameVerified, status: 'ISSUED', issuedAt: new Date(), items: { create: items } }, include: { items: true } });
       await audit(tx, actor, 'INVOICE_ISSUED', invoice.id);
       await notify(tx, leaseId, 'invoice:' + invoice.id, 'Có hóa đơn mới kỳ ' + data.billingPeriod);
       return invoice;
@@ -371,10 +407,13 @@ export class RentalController {
 
   @Post('payments/:paymentId/:action')
   async payment(@Req() { actor }: SessionRequest, @Param('paymentId') paymentId: string, @Param('action') actionParam: string, @Body() body: unknown) {
-    allow(actor, 'OWNER', 'ACCOUNTANT');
-    const action = parse(z.enum(['confirm', 'reverse']), actionParam);
-    const { reason } = parse(z.object({ reason: label(255).optional() }), body ?? {});
-    return changePayment(actor, paymentId, action, reason);
+    const action = parse(z.enum(['confirm', 'reverse', 'reject']), actionParam);
+    if (action === 'reverse') allow(actor, 'OWNER', 'ACCOUNTANT');
+    else allow(actor, 'OWNER', 'ACCOUNTANT', 'MANAGER');
+    const { reason, amount, reference } = parse(z.object({
+      reason: label(255).optional(), amount: money.optional(), reference: label(80).optional(),
+    }), body ?? {});
+    return changePayment(actor, paymentId, action, reason, { amount, reference });
   }
 
   @Post('leases/:leaseId/deposit')

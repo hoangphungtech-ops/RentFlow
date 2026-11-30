@@ -29,6 +29,10 @@ export function propertyScope(actor: Actor): Prisma.PropertyWhereInput {
   return { access: { some: { userId: actor.id } } };
 }
 
+export const regionCode = z.enum(['BINH_THANH', 'PHU_NHUAN']);
+export const propertyRegion = (region?: 'BINH_THANH' | 'PHU_NHUAN'): Prisma.PropertyWhereInput =>
+  region ? { regionCode: region } : {};
+
 export function leaseScope(actor: Actor): Prisma.LeaseWhereInput {
   if (actor.role === 'RENTER') return { tenants: { some: { tenant: { userId: actor.id } } } };
   return { room: { property: propertyScope(actor) } };

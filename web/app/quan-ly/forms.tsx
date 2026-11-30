@@ -89,7 +89,7 @@ export function AdminForms({ overview, tab, current, write }: { overview: Overvi
     await write(resource + '/' + id + suffix, values)
   }
   if (tab === 'Khu trọ & phòng' && manages) return <div className="forms">
-    {owner && <Action title="Tạo khu trọ" fields={[field('name','Tên khu'), field('address','Địa chỉ')]} submit={values => write('properties', values)} />}
+    {owner && <Action title="Tạo khu trọ" fields={[field('name','Tên khu'), field('address','Địa chỉ'), select('regionCode','Khu vực',[['BINH_THANH','Bình Thạnh'],['PHU_NHUAN','Phú Nhuận']],true)]} submit={values => write('properties', values)} />}
     {owner && <Action title="Cập nhật khu trọ" fields={[property, field('name','Tên khu'), field('address','Địa chỉ')]} submit={scoped('v10/manager/properties', propertyField)} />}
     {owner && <Action title="Cài đặt VietQR nhận tiền" fields={[
      property,
@@ -97,6 +97,19 @@ export function AdminForms({ overview, tab, current, write }: { overview: Overvi
      { ...field('bankAccountNo', 'Số tài khoản'), placeholder: 'Ví dụ: 0987654321' },
      { ...field('bankAccountName', 'Tên chủ tài khoản'), placeholder: 'Ví dụ: NGUYEN VAN MINH' },
    ]} submit={scoped('v10/manager/properties', propertyField, '/bank')} />}
+    {owner && <Action title="Dùng tài khoản nhận tiền của khu vực" button="Xác nhận áp dụng" fields={[property,
+      select('confirm', 'Xác nhận', [['yes','Áp dụng cấu hình khu vực cho hóa đơn mới']])]} submit={async values => {
+      await write('v10/manager/properties/' + values[propertyField] + '/inherit-bank', { confirm: values.confirm === 'yes' })
+    }} />}
+    {owner && <Action title="Cấp quyền tài chính theo khu trọ" fields={[
+      property, field('username', 'Tên đăng nhập Quản lý đã được phân công'),
+      select('canIssueInvoice','Lập hóa đơn',[['yes','Cho phép'],['no','Không cho phép']]),
+      select('canReviewPayment','Đối soát thanh toán',[['yes','Cho phép'],['no','Không cho phép']]),
+    ]} submit={async values => {
+      await write('properties/' + values[propertyField] + '/finance-permissions', {
+        username: values.username, canIssueInvoice: values.canIssueInvoice === 'yes', canReviewPayment: values.canReviewPayment === 'yes',
+      })
+    }} />}
     <Action title="Tạo phòng" fields={[property, field('roomCode','Mã phòng'), n('baseRentPrice','Giá thuê'), n('maxOccupants','Sức chứa'), { ...select('status','Trạng thái',[['AVAILABLE','Trống'],['MAINTENANCE','Bảo trì']]), value: 'AVAILABLE' }]} submit={scoped('properties', propertyField, '/rooms')} />
     <Action title="Cập nhật phòng" fields={[rooms, n('baseRentPrice','Giá thuê mới'), n('maxOccupants','Sức chứa'), select('status','Trạng thái',[['AVAILABLE','Trống'],['MAINTENANCE','Bảo trì'],['OCCUPIED','Đang thuê']])]} submit={scoped('rooms','roomId','/settings')} />
   </div>
@@ -114,7 +127,9 @@ export function AdminForms({ overview, tab, current, write }: { overview: Overvi
     <Action title="Ghi chỉ số" fields={[rooms, { ...field('billingPeriod','Kỳ (YYYY-MM)'), pattern: '20[0-9]{2}-(0[1-9]|1[0-2])' }, n('electricOld','Điện đầu kỳ'), n('electricNew','Điện cuối kỳ'), n('waterOld','Nước đầu kỳ'), n('waterNew','Nước cuối kỳ')]} submit={scoped('rooms', 'roomId', '/readings')} />
     <Action title="Điều chỉnh chỉ số" fields={[rooms, { ...field('billingPeriod','Kỳ (YYYY-MM)'), pattern: '20[0-9]{2}-(0[1-9]|1[0-2])' }, n('electricOld','Điện đầu kỳ'), n('electricNew','Điện cuối kỳ'), n('waterOld','Nước đầu kỳ'), n('waterNew','Nước cuối kỳ'), field('reason','Lý do điều chỉnh')]} submit={scoped('rooms', 'roomId', '/readings/correct')} />
   </div>
-  if (tab === 'Hóa đơn & thanh toán' && billing) return active.length ? <Action title="Phát hành hóa đơn" fields={[leaseOptions(active), { ...field('billingPeriod','Kỳ (YYYY-MM)'), pattern: '20[0-9]{2}-(0[1-9]|1[0-2])', placeholder: 'Ví dụ: 2026-11' }, d('dueDate','Hạn thanh toán')]} submit={scoped('leases', leaseField, '/invoices')} /> : <p role="status">Chưa có hợp đồng đang hiệu lực, còn hạn để lập hóa đơn.</p>
+  const billable = billing ? active : active.filter(lease => actor.role === 'MANAGER' &&
+    overview.financePermissions?.some(grant => grant.propertyId === lease.room.propertyId && grant.canIssueInvoice))
+  if (tab === 'Hóa đơn & thanh toán' && (billing || billable.length > 0)) return billable.length ? <Action title="Phát hành hóa đơn" fields={[leaseOptions(billable), { ...field('billingPeriod','Kỳ (YYYY-MM)'), pattern: '20[0-9]{2}-(0[1-9]|1[0-2])', placeholder: 'Ví dụ: 2026-11' }, d('dueDate','Hạn thanh toán'), field('surcharge','Phụ phí khác','number',true), field('discount','Giảm trừ','number',true)]} submit={scoped('leases', leaseField, '/invoices')} /> : <p role="status">Chưa có hợp đồng đang hiệu lực, còn hạn để lập hóa đơn.</p>
   if (tab === 'Tiền cọc' && owner) return <div className="forms">
     {active.length ? <Action title="Ghi cọc đã nhận" fields={[leaseOptions(active), { ...n('amount','Thực nhận (VNĐ)'), step: '1', placeholder: 'Số nguyên không âm' }, field('reason','Căn cứ')]} submit={scoped('leases', leaseField, '/deposit')} /> : <p role="status">Chưa có hợp đồng đang hiệu lực, còn hạn để ghi nhận tiền cọc.</p>}
     {chosen && active.includes(chosen) && <Action title={'Chốt quyết toán phòng ' + chosen.room.roomCode} fields={[

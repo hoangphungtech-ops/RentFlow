@@ -83,6 +83,8 @@ export function VietQrBox({
   amount,
   roomCode,
   billingPeriod,
+  invoiceId,
+  bankNameVerified,
 }: {
   bankBin?: string | null
   bankAccountNo?: string | null
@@ -90,9 +92,11 @@ export function VietQrBox({
   amount: number
   roomCode: string
   billingPeriod: string
+  invoiceId?: string
+  bankNameVerified?: boolean | null
 }) {
   const [copied, setCopied] = useState('')
-  const transferNote = toAscii(`RF ${roomCode} ${billingPeriod}`, 50)
+  const transferNote = invoiceId ? 'RF' + invoiceId.replace(/-/g, '').toUpperCase() : toAscii(`RF ${roomCode} ${billingPeriod}`, 50)
   const moneyText = new Intl.NumberFormat('vi-VN').format(Math.round(amount)) + ' đ'
 
   const qrSvg = useMemo(() => {
@@ -164,17 +168,27 @@ export function VietQrBox({
             {copied === 'STK' ? 'Đã chép' : 'Chép STK'}
           </button>
         </p>
-        {bankAccountName && <p><strong>Chủ tài khoản:</strong> {bankAccountName}</p>}
-        <p><strong>Số tiền cần chuyển:</strong> <strong>{moneyText}</strong></p>
+        {bankAccountName && <p><strong>Chủ tài khoản:</strong> {bankAccountName}{bankNameVerified === false && ' (chưa xác minh tên ngân hàng)'}</p>}
+        <p><strong>Số tiền cần chuyển:</strong> <strong>{moneyText}</strong>{' '}
+          <button type="button" className="ghost no-print" onClick={() => copyText('AMOUNT', String(Math.round(amount)))}>
+            {copied === 'AMOUNT' ? 'Đã chép' : 'Chép số tiền'}
+          </button>
+        </p>
         <p>
           <strong>Nội dung CK:</strong> <code>{transferNote}</code>{' '}
           <button type="button" className="ghost no-print" onClick={() => copyText('ND', transferNote)}>
             {copied === 'ND' ? 'Đã chép' : 'Chép nội dung'}
           </button>
         </p>
-        <p className="vietqr-hint no-print">
-          Quét mã bằng ứng dụng ngân hàng, sau khi chuyển khoản bấm <strong>Báo thanh toán → Chuyển khoản</strong> bên dưới để chủ trọ/kế toán đối soát xác nhận.
-        </p>
+        {qrSvg && <button type="button" className="ghost no-print" onClick={async () => {
+          const payload = buildVietQrPayload({ bankBin, bankAccountNo, amount, note: transferNote })
+          const link = document.createElement('a')
+          link.href = await QRCode.toDataURL(payload, { width: 600, margin: 4 })
+          link.download = 'vietqr-' + (invoiceId ?? billingPeriod) + '.png'
+          link.click()
+        }}>Tải ảnh QR</button>}
+        <p className="vietqr-hint no-print">Kiểm tra người nhận trong ứng dụng ngân hàng trước khi chuyển. Sau đó gửi chứng từ để đối soát.</p>
+
       </div>
     </div>
   )

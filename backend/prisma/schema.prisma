@@ -115,6 +115,22 @@ enum InvoiceItemType {
   OTHER
 }
 
+enum RegionCode {
+  BINH_THANH
+  PHU_NHUAN
+}
+
+model Region {
+  code RegionCode @id
+  name String @db.VarChar(50)
+  coordinator String @db.VarChar(120)
+  bankBin String? @db.VarChar(16)
+  bankAccountNo String? @db.VarChar(32)
+  bankAccountName String? @db.VarChar(120)
+  bankNameVerified Boolean?
+  properties Property[]
+}
+
 model Property {
   id          String   @id @default(uuid()) @db.Char(36)
   ownerId     String?  @db.Char(36)
@@ -123,7 +139,10 @@ model Property {
   description String?  @db.Text
   bankBin         String?  @db.VarChar(16)
   bankAccountNo   String?  @db.VarChar(32)
-  bankAccountName String?  @db.VarChar(120)
+  bankAccountName String? @db.VarChar(120)
+  bankNameVerified Boolean?
+  regionCode RegionCode?
+  region Region? @relation(fields: [regionCode], references: [code])
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -225,6 +244,11 @@ model Invoice {
   paidAmount      Decimal       @default(0) @db.Decimal(12, 2)
   remainingAmount Decimal       @db.Decimal(12, 2)
   dueDate         DateTime
+  payeeBankBin String? @db.VarChar(16)
+  payeeAccountNo String? @db.VarChar(32)
+  payeeAccountName String? @db.VarChar(120)
+  payeeNameVerified Boolean?
+  payeeCapturedAt DateTime?
   status          InvoiceStatus @default(DRAFT)
   issuedAt        DateTime?
   cancelledAt     DateTime?
@@ -279,6 +303,8 @@ model TrialLead {
 model PropertyAccess {
   propertyId String @db.Char(36)
   userId String @db.Char(36)
+  canIssueInvoice Boolean @default(false)
+  canReviewPayment Boolean @default(false)
   property Property @relation(fields: [propertyId], references: [id])
   user User @relation(fields: [userId], references: [id])
   @@id([propertyId, userId])
@@ -328,6 +354,7 @@ enum PaymentStatus {
   PENDING
   CONFIRMED
   REVERSED
+  INVALID
 }
 
 enum PaymentMethod {
@@ -345,8 +372,36 @@ model Payment {
   status PaymentStatus @default(PENDING)
   createdAt DateTime @default(now())
   confirmedAt DateTime?
+  confirmedById String? @db.Char(36)
+  reviewReason String? @db.VarChar(255)
+  proof TransferProof?
+  receipt PaymentReceipt?
   invoice Invoice @relation(fields: [invoiceId], references: [id])
   @@unique([invoiceId, requestKey])
+}
+
+model TransferProof {
+  paymentId String @id @db.Char(36)
+  bankBin String @db.VarChar(16)
+  accountNo String @db.VarChar(32)
+  accountName String? @db.VarChar(120)
+  reference String @db.VarChar(80)
+  transferNote String @db.VarChar(50)
+  transferredAt DateTime
+  image Bytes @db.MediumBlob
+  payment Payment @relation(fields: [paymentId], references: [id])
+  @@unique([bankBin, accountNo, reference])
+}
+
+model PaymentReceipt {
+  paymentId String @id @db.Char(36)
+  issuedAt DateTime @default(now())
+  amount Decimal @db.Decimal(12, 2)
+  paidTotal Decimal @db.Decimal(12, 2)
+  remainingTotal Decimal @db.Decimal(12, 2)
+  confirmedByName String @db.VarChar(120)
+  pdf Bytes? @db.MediumBlob
+  payment Payment @relation(fields: [paymentId], references: [id])
 }
 
 model Settlement {
@@ -417,6 +472,7 @@ enum BookingStatus {
   APPROVED
   REJECTED
   CONFIRMED
+  CANCELLED
 }
 
 model BookingRequest {
@@ -426,6 +482,9 @@ model BookingRequest {
   kind String @db.VarChar(12)
   note String @db.VarChar(500)
   visitDate DateTime?
+  reviewResponse String? @db.VarChar(500)
+  rejectionReason String? @db.VarChar(500)
+  archivedAt DateTime?
   status BookingStatus @default(PENDING)
   holdFlag Int?
   createdAt DateTime @default(now())

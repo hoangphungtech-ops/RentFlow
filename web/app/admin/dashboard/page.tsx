@@ -1,4 +1,5 @@
 'use client'
+import { RegionSummary } from '../../payment-tools'
 
 import Link from 'next/link'
 import {useEffect,useState} from 'react'
@@ -25,6 +26,7 @@ function Admin() {
  return <div className="workspace">
  <PortalSidebar label="Cổng quản trị hệ thống" sections={['Tổng quan','Tài khoản','Duyệt tin phòng','Đơn chủ trọ','Nhật ký']} active={tab} onSelect={setTab} />
  <div className="workspace-content"><header className="mast"><Link href="/" className="brand">RentFlow</Link><span className="workspace-user">{viewer}</span><button onClick={async()=>{await api('logout','',{}).catch(()=>{});router.replace('/login')}}>Đăng xuất</button></header><main className="shell"><h1>{tab}</h1>{error ? <p className="error" role="alert">{error}</p> : !data && <p role="status">Đang tải…</p>}
+ {tab==='Tổng quan'&&<RegionSummary />}
  {tab==='Tổng quan'&&<div className="tiles"><article><h2>Tài khoản</h2><strong>{data?.users.length??'…'}</strong><button className="ghost metric-link" onClick={()=>setTab('Tài khoản')}>Xem tài khoản</button></article><article><h2>Tin phòng chờ duyệt</h2><strong>{data?.rooms.filter(room=>room.listingStatus==='PENDING').length??'…'}</strong><button className="ghost metric-link" onClick={()=>setTab('Duyệt tin phòng')}>Xem tin chờ duyệt</button></article><article><h2>Đơn chủ trọ chờ duyệt</h2><strong>{data?.applications.filter(row=>row.status==='PENDING').length??'…'}</strong><button className="ghost metric-link" onClick={()=>setTab('Đơn chủ trọ')}>Xem đơn chờ duyệt</button></article></div>}
  {tab==='Tài khoản'&&data?.users.map(u=><article className="card" key={u.id}>{u.fullName} · {u.email} · {u.role} · {u.lockedAt?'Đã khóa':'Hoạt động'} {u.role!=='ADMIN'&&<button onClick={async()=>{await api('v10/admin/users/'+u.id,'',{locked:!u.lockedAt});await refresh()}}>{u.lockedAt?'Mở khóa':'Khóa'}</button>}{['MANAGER','STAFF','ACCOUNTANT'].includes(u.role) && <Action title="Cập nhật vai trò vận hành" fields={[{...select('role','Vai trò',[['MANAGER','Quản lý'],['STAFF','Nhân viên'],['ACCOUNTANT','Kế toán']]), value:u.role}]} submit={async values=>{await api('v10/admin/users/'+u.id+'/role','',values);await refresh()}} />}</article>)}
  {tab==='Duyệt tin phòng'&&data?.rooms.filter(r=>r.listingStatus==='PENDING').map(r=><article className="card" key={r.id}><h2>{r.roomCode} · {r.property.name}</h2><p>{r.property.address}</p><AdminRoomPhotos room={r} /><div className="admin-room-actions"><button onClick={()=>void moderateRoom(r.id,true)}>Duyệt</button><button className="ghost" onClick={()=>void moderateRoom(r.id,false)}>Từ chối</button></div></article>)}
