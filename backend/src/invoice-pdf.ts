@@ -1,9 +1,7 @@
 import { Prisma } from '@prisma/client';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import { buildVietQrPayload } from './invoice-qr';
-
-export const transferCode = (invoiceId: string) => 'RF' + invoiceId.replace(/-/g, '').toUpperCase();
+import { invoiceVietQr } from './invoice-qr';
 export const documentLinks = {
   items: { orderBy: [{ itemType: 'asc' }, { id: 'asc' }] },
   lease: { include: {
@@ -19,7 +17,7 @@ type Receipt = {
 };
 const statuses: Record<string, string> = { ISSUED: 'Chưa thanh toán', PARTIALLY_PAID: 'Thanh toán một phần', PAID: 'ĐÃ THANH TOÁN', CANCELLED: 'Đã hủy' };
 const methods: Record<string, string> = { TRANSFER: 'Chuyển khoản', CASH: 'Tiền mặt', DEPOSIT: 'Bù trừ tiền cọc' };
-const banks: Record<string, string> = { '970422': 'MB Bank', '970415': 'VietinBank', '970436': 'Vietcombank' };
+const banks: Record<string, string> = { '970422': 'MBBank', '970415': 'VietinBank', '970436': 'Vietcombank' };
 const local = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
 const format = (date: Date) => local.format(date);
 const money = (value: Prisma.Decimal) => new Intl.NumberFormat('vi-VN').format(Number(value)) + ' ₫';
@@ -29,12 +27,13 @@ const bold = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
 export async function makePaymentPdf(invoice: Invoice, receipt?: Receipt) {
   const room = invoice.lease.room;
   const property = room.property;
-  const bankBin = receipt?.bankBin ?? (invoice.payeeCapturedAt ? invoice.payeeBankBin : property.bankBin);
-  const bankAccountNo = receipt?.accountNo ?? (invoice.payeeCapturedAt ? invoice.payeeAccountNo : property.bankAccountNo);
-  const bankAccountName = receipt?.accountName ?? (invoice.payeeCapturedAt ? invoice.payeeAccountName : property.bankAccountName);
-  const invoiceCode = transferCode(invoice.id);
-  const qr = !receipt && invoice.status !== 'CANCELLED' && invoice.remainingAmount.gt(0) && bankBin && bankAccountNo
-    ? await QRCode.toBuffer(buildVietQrPayload({ bankBin, bankAccountNo, amount: Number(invoice.remainingAmount), note: invoiceCode }), { width: 360, margin: 4 })
+  const payment = invoiceVietQr(invoice, property);
+  const bankBin = receipt ? receipt.bankBin : payment.bankBin;
+  const bankAccountNo = receipt ? receipt.accountNo : payment.bankAccountNo;
+  const bankAccountName = receipt ? receipt.accountName : payment.bankAccountName;
+  const invoiceCode = payment.transferNote;
+  const qr = !receipt && payment.payload
+    ? await QRCode.toBuffer(payment.payload, { width: 360, margin: 4 })
     : undefined;
   return new Promise<Buffer>((resolve, reject) => {
     const pdf = new PDFDocument({ size: 'A4', margin: 42, info: { Title: receipt ? 'Biên lai thanh toán RentFlow' : 'Hóa đơn thuê trọ RentFlow' } });
@@ -84,7 +83,7 @@ export async function makePaymentPdf(invoice: Invoice, receipt?: Receipt) {
       pdf.moveDown(.8);
       field('Tài khoản nhận', [banks[bankBin] ?? bankBin, bankAccountNo, bankAccountName].filter(Boolean).join(' · '));
       field('Nội dung chuyển khoản', receipt?.transferNote ?? invoiceCode);
-      if (!receipt && (invoice.payeeCapturedAt ? invoice.payeeNameVerified : property.bankNameVerified) === false) {
+      if (!receipt && payment.bankNameVerified === false) {
         pdf.font(normal).fontSize(8).text('Tên tài khoản chưa được xác minh qua ngân hàng.');
       }
     }

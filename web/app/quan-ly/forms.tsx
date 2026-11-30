@@ -94,8 +94,8 @@ export function AdminForms({ overview, tab, current, write }: { overview: Overvi
     {owner && <Action title="Cài đặt VietQR nhận tiền" fields={[
      property,
      select('bankBin', 'Ngân hàng', VIETQR_BANKS),
-     { ...field('bankAccountNo', 'Số tài khoản'), placeholder: 'Ví dụ: 0987654321' },
-     { ...field('bankAccountName', 'Tên chủ tài khoản'), placeholder: 'Ví dụ: NGUYEN VAN MINH' },
+     { ...field('bankAccountNo', 'Số tài khoản'), placeholder: 'Nhập số tài khoản' },
+     { ...field('bankAccountName', 'Tên chủ tài khoản'), placeholder: 'Tên như trên ứng dụng ngân hàng' },
    ]} submit={scoped('v10/manager/properties', propertyField, '/bank')} />}
     {owner && <Action title="Dùng tài khoản nhận tiền của khu vực" button="Xác nhận áp dụng" fields={[property,
       select('confirm', 'Xác nhận', [['yes','Áp dụng cấu hình khu vực cho hóa đơn mới']])]} submit={async values => {

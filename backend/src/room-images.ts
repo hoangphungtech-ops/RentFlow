@@ -102,7 +102,7 @@ export class RoomImagesController {
     await this.roomScope(actor, roomId);
     return db.roomImage.findMany({
       where: { roomId },
-      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+      orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
       select: { id: true, alt: true, mimeType: true, sizeBytes: true, width: true, height: true, isPrimary: true, createdAt: true },
     });
   }
@@ -139,6 +139,7 @@ export class RoomImagesController {
         await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM Room WHERE id = ${roomId} FOR UPDATE`;
         const count = await tx.roomImage.count({ where: { roomId } });
         if (count >= MAX_IMAGES_PER_ROOM) throw new BadRequestException(`Tối đa ${MAX_IMAGES_PER_ROOM} ảnh cho mỗi phòng`);
+        const order = await tx.roomImage.aggregate({ where: { roomId }, _max: { sortOrder: true } });
         const created = await tx.roomImage.create({
           data: {
             roomId,
@@ -148,6 +149,7 @@ export class RoomImagesController {
             height: saved.height,
             alt: `Ảnh phòng ${room.roomCode}`,
             isPrimary: count === 0,
+            sortOrder: (order._max.sortOrder ?? -1) + 1,
           },
         });
         await audit(tx, actor, 'ROOM_IMAGE_UPLOADED', created.id);
@@ -181,7 +183,7 @@ export class RoomImagesController {
         await audit(tx, actor, 'ROOM_IMAGE_REPLACED', imageId);
         return { updated, oldStorageKey: current.storageKey };
       });
-      await rm(imagePath(result.oldStorageKey), { force: true });
+      await rm(imagePath(result.oldStorageKey), { force: true }).catch(() => undefined);
       return { id: result.updated.id, isPrimary: result.updated.isPrimary, width: result.updated.width, height: result.updated.height, sizeBytes: result.updated.sizeBytes };
     } catch (error) {
       await rm(saved.target, { force: true });

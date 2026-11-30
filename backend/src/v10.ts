@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Header, Param, ParseUUIDPip
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { Prisma } from '@prisma/client';
 import { createReadStream } from 'node:fs';
+import sharp from 'sharp';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { actorSelect, db, passwordHash, SessionGuard, SessionRequest } from './auth';
@@ -19,9 +20,10 @@ const catalogueSelect = {
 const imageSelect = { id: true, alt: true, isPrimary: true } as const;
 const listingSelect = {
   id: true, roomCode: true, baseRentPrice: true, maxOccupants: true, floorArea: true, listingTitle: true, amenities: true, status: true, listingStatus: true,
-  catalogueKey: true, listingFees: true,
+  catalogueKey: true, listingFees: true, description: true, roomAddress: true,
+  videos: { select: { id: true, title: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
   property: { select: { name: true, address: true, id: true } },
-  images: { select: imageSelect, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+  images: { select: imageSelect, orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }] },
 } satisfies Prisma.RoomSelect;
 type CatalogueRoom = Prisma.RoomGetPayload<{ select: typeof listingSelect & typeof catalogueSelect }>;
 
@@ -38,7 +40,7 @@ function catalogueRoom({ property, bookingRequests, ...room }: CatalogueRoom) {
 const bookingLinks = { room: { select: {
   id: true, roomCode: true, catalogueKey: true, listingTitle: true, baseRentPrice: true,
   property: { select: { name: true, address: true } },
-  images: { select: imageSelect, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }], take: 1 },
+  images: { select: imageSelect, orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }], take: 1 },
 } } } satisfies Prisma.BookingRequestInclude;
 const bookingTimeZone = 'Asia/Ho_Chi_Minh';
 const requestedDate = z.union([
@@ -316,11 +318,17 @@ return {
   }
 
   @Get('listing-photos/:room/:photo')
-  async listingPhoto(@Req() { actor }: SessionRequest, @Param('room', ParseUUIDPipe) roomId: string, @Param('photo', ParseUUIDPipe) photoId: string, @Res({ passthrough: true }) response: Response) {
+  async listingPhoto(@Req() { actor }: SessionRequest, @Param('room', ParseUUIDPipe) roomId: string, @Param('photo', ParseUUIDPipe) photoId: string, @Query('size') size: string | undefined, @Res({ passthrough: true }) response: Response) {
     const scope = actor.role === 'ADMIN' ? {} : actor.role === 'RENTER' ? publishedListing : { property: propertyScope(actor) };
     const image = found(await db.roomImage.findFirst({ where: { id: photoId, roomId, room: scope } }));
     response.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
-    return new StreamableFile(createReadStream(imagePath(image.storageKey)), { type: image.mimeType, disposition: 'inline' });
+    const source = imagePath(image.storageKey);
+    if (size === 'thumb' || size === 'preview') {
+      const width = size === 'thumb' ? 200 : 720;
+      const resized = await sharp(source).resize({ width, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
+      return new StreamableFile(resized, { type: 'image/webp', disposition: 'inline' });
+    }
+    return new StreamableFile(createReadStream(source), { type: image.mimeType, disposition: 'inline' });
   }
 
   @Get('user')
@@ -353,7 +361,7 @@ return {
     const scope = this.bookingConversationScope(actor);
     const booking = found(await db.bookingRequest.findFirst({
       where: { id: bookingId, ...scope },
-      select: { room: { select: { images: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }], take: 1 } } } },
+      select: { room: { select: { images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }], take: 1 } } } },
     }));
     const image = found(booking.room.images[0] ?? null);
     response.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });

@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db, matchesPassword, SessionGuard, SessionRequest } from './auth';
 import { allow, atomic, audit, day, decimal, found, id, label, leaseScope, meter, money, notify, parse, period, propertyRegion, propertyScope, regionCode, requireCondition } from './rules';
+import { inheritedPayee } from './room-listing-editor';
+import { invoiceVietQr } from './invoice-qr';
 import { balance, changePayment, invoiceFor, requireLeaseFinance } from './finance';
 
 @Controller()
@@ -57,7 +59,7 @@ export class RentalController {
     const [properties, leases, invoices, notifications] = await Promise.all([
       db.property.findMany({ where: propertyWhere, include: {
         rooms: { orderBy: { roomCode: 'asc' }, include: {
-          images: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+          images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }] },
           leases: { where: { status: { in: ['ACTIVE', 'EXPIRED'] } }, select: {
             tenants: { select: { tenantId: true } }, handovers: { select: { kind: true, confirmedAt: true } },
           } },
@@ -106,9 +108,10 @@ export class RentalController {
   @Post('properties')
   async property(@Req() { actor }: SessionRequest, @Body() body: unknown) {
     allow(actor, 'OWNER');
-    const data = parse(z.object({ name: label(150), address: label(255), regionCode: regionCode.optional() }), body);
+    const { bankSourcePropertyId, ...data } = parse(z.object({ name: label(150), address: label(255), regionCode: regionCode.optional(), bankSourcePropertyId: id.optional() }), body);
     return atomic(async tx => {
-      const property = await tx.property.create({ data: { ...data, ownerId: actor.id } });
+      const payee = await inheritedPayee(tx, actor.id, data.regionCode, bankSourcePropertyId);
+      const property = await tx.property.create({ data: { ...data, ...payee, ownerId: actor.id } });
       await audit(tx, actor, 'PROPERTY_CREATED', property.id);
       return property;
     });
@@ -301,7 +304,10 @@ export class RentalController {
         } } }, orderBy: [{ billingPeriod: 'desc' }, { createdAt: 'desc' }] },
       },
     }));
-    if (actor.role !== 'STAFF') return ledger;
+    if (actor.role !== 'STAFF') return {
+      ...ledger,
+      invoices: ledger.invoices.map(invoice => ({ ...invoice, vietQr: invoiceVietQr(invoice, ledger.room.property) })),
+    };
     return { ...ledger, invoices: [], settlement: null, rentAmount: null, depositAgreed: null, depositReceived: null };
   }
 

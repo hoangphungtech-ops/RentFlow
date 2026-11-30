@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { DemoModeLink } from '../demo-mode-link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Action, api, ApiError, field } from '../shared'
@@ -10,9 +11,8 @@ export default function Login() {
   const [registering, setRegistering] = useState(false)
   return <main className="portal-login">
     <section className="portal-intro">
-      <span className="portal-logo">RF</span>
-      <p>RENTFLOW</p>
-      <h1>Quản lý nhà trọ minh bạch</h1>
+      <img className="portal-logo" src="/icons/rentflow-192.png" alt="RentFlow" width={56} height={56} />
+      <h1>RentFlow | Nền tảng thuê và quản lý nhà trọ</h1>
       <p>Tìm phòng, đối chiếu hóa đơn và vận hành khu trọ trong cùng một hệ thống.</p>
     </section>
     <section className="portal-login-form">
@@ -32,7 +32,7 @@ export default function Login() {
             throw error
           }
         }} />
-      <div className="portal-links"><button className="ghost" onClick={() => setRegistering(!registering)}>{registering ? 'Quay lại đăng nhập' : 'Đăng ký người thuê'}</button><Link href="/khoi-phuc">Quên mật khẩu?</Link></div>
+      <div className="portal-links"><DemoModeLink /><button className="ghost" onClick={() => setRegistering(!registering)}>{registering ? 'Quay lại đăng nhập' : 'Đăng ký người thuê'}</button><Link href="/khoi-phuc">Quên mật khẩu?</Link></div>
     </section>
   </main>
 }

@@ -6,7 +6,8 @@ import { db, SessionGuard, SessionRequest } from './auth';
 import { invoiceFor } from './finance';
 import { optimizeImage, UploadedImage } from './room-images';
 import { allow, atomic, audit, found, id, label, leaseScope, money, parse, notify, propertyScope, requireCondition } from './rules';
-import { documentLinks, makePaymentPdf, transferCode } from './invoice-pdf';
+import { documentLinks, makePaymentPdf } from './invoice-pdf';
+import { invoiceVietQr, legacyTransferCode, transferCode } from './invoice-qr';
 
 @UseGuards(SessionGuard)
 @Controller()
@@ -45,7 +46,7 @@ export class PaymentDocumentsController {
       transferNote: label(50).transform(value => value.toUpperCase()),
       transferredAt: z.iso.datetime({ offset: true }).transform(value => new Date(value)),
     }).strict(), input);
-    if (data.transferNote !== transferCode(invoiceId) || data.transferredAt.getTime() > Date.now() + 60_000) {
+    if (![transferCode(invoiceId), legacyTransferCode(invoiceId)].includes(data.transferNote) || data.transferredAt.getTime() > Date.now() + 60_000) {
       throw new BadRequestException('Nội dung chuyển khoản hoặc thời điểm giao dịch không hợp lệ.');
     }
     const { buffer } = await optimizeImage(file);
@@ -64,10 +65,7 @@ export class PaymentDocumentsController {
           && existing.proof.transferredAt.getTime() === data.transferredAt.getTime(), 'Mã yêu cầu đã dùng cho giao dịch khác');
         return existing;
       }
-      const property = lease.room.property;
-      const bankBin = invoice.payeeCapturedAt ? invoice.payeeBankBin : property.bankBin;
-      const accountNo = invoice.payeeCapturedAt ? invoice.payeeAccountNo : property.bankAccountNo;
-      const accountName = invoice.payeeCapturedAt ? invoice.payeeAccountName : property.bankAccountName;
+      const { bankBin, bankAccountNo: accountNo, bankAccountName: accountName } = invoiceVietQr(invoice, lease.room.property);
       requireCondition(bankBin && accountNo, 'Hóa đơn chưa có tài khoản nhận tiền');
       requireCondition(invoice.remainingAmount.gte(data.amount), 'Khoản thu vượt số còn nợ');
       const payment = await tx.payment.create({ data: {

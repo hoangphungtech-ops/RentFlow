@@ -26,6 +26,6 @@ export default function Home() {
       </section>
       <section id="dung-thu"><Trial /></section>
     </main>
-    <footer className="mast"><strong>RentFlow</strong><Link href="/quyen-rieng-tu">Quyền riêng tư</Link><a href="mailto:hoangphung.tech@gmail.com">Liên hệ nhóm RentFlow</a></footer>
+    <footer className="mast"><strong>RentFlow</strong><Link href="/mobile-demo">Mobile Demo</Link><Link href="/quyen-rieng-tu">Quyền riêng tư</Link><a href="mailto:hoangphung.tech@gmail.com">Liên hệ nhóm RentFlow</a></footer>
   </>
 }

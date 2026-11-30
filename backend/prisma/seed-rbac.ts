@@ -1,4 +1,4 @@
-import { demoPassword } from './seed-demo-config';
+import { configuredDemoPayee, demoPassword } from './seed-demo-config';
 import { randomUUID } from 'node:crypto';
 import { UserRoleStub } from '@prisma/client';
 import { db, passwordHash } from '../src/auth';
@@ -17,6 +17,7 @@ const accounts = [
 
 async function seed() {
   const password = demoPassword();
+  const payee = configuredDemoPayee();
   await db.$transaction(async tx => {
     const ids = new Map<string, string>();
     for (const [username, role, fullName] of accounts) {
@@ -36,11 +37,9 @@ async function seed() {
       const renterId = ids.get('testnguoidung' + suffix)!;
       const property = await tx.property.upsert({ where: { id: propertyId }, update: {}, create: { id: propertyId, name, address, ownerId } });
       if (property.ownerId !== ownerId) throw new Error('Khu demo đã thuộc chủ khác.');
-      await tx.property.updateMany({
+      if (payee) await tx.property.updateMany({
         where: { id: propertyId, bankAccountNo: null },
-        data: suffix
-          ? { bankBin: '970436', bankAccountNo: '0123456789', bankAccountName: 'CHU TRO AN DEMO' }
-          : { bankBin: '970422', bankAccountNo: '0987654321', bankAccountName: 'CHU TRO MINH DEMO' },
+        data: payee,
       });
       const staff = suffix ? ['testquanly2'] : ['testquanly', 'testnhanvien', 'testketoan'];
       for (const username of staff) {
@@ -69,6 +68,14 @@ async function seed() {
           items: { create: { itemType: 'RENT', description: 'Tiền phòng', quantity: 1, snapshotUnitPrice: 3000000, lineTotal: 3000000 } },
         } });
     }
+    if (payee) await tx.property.updateMany({
+      where: {
+        id: { in: ['22222222-2222-4222-8222-222222222201', '22222222-2222-4222-8222-222222222202'] },
+        owner: { isDemo: true },
+        bankAccountNo: null,
+      },
+      data: payee,
+    });
   });
   console.log('Đã kiểm tra 9 tài khoản demo và hai phạm vi khu trọ.');
 }

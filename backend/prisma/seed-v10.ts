@@ -1,4 +1,4 @@
-import { demoPassword } from './seed-demo-config';
+import { configuredDemoPayee, demoPassword } from './seed-demo-config';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import sharp from 'sharp';
@@ -19,6 +19,7 @@ const ids = {
 
 async function seed() {
   const pass = demoPassword();
+  const payee = configuredDemoPayee();
   for (const [key, role, fullName] of [
     ['user', 'RENTER', 'Khách thuê demo'], ['admin', 'ADMIN', 'Quản trị viên demo'], ['manager', 'OWNER', 'Chủ trọ demo'],
   ] as const) {
@@ -28,6 +29,10 @@ async function seed() {
     await db.user.upsert({ where: { email }, create: { id: ids[key], email, role, fullName, passwordHash: passwordHash(pass), isDemo: true }, update: {} });
   }
   await db.property.upsert({ where: { id: ids.property }, update: {}, create: { id: ids.property, ownerId: ids.manager, name: 'Khu trọ An Bình', address: '18A Nguyễn Xí, Bình Thạnh, TP.HCM' } });
+  if (payee) await db.property.updateMany({
+    where: { id: ids.property, ownerId: ids.manager, bankAccountNo: null },
+    data: payee,
+  });
   for (const [id, roomCode, status, listingStatus, rent] of [
     [ids.occupied, 'AB101', 'OCCUPIED', 'DRAFT', 3000000],
     [ids.listing, 'AB201', 'AVAILABLE', 'PUBLISHED', 3800000],

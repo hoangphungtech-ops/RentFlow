@@ -53,3 +53,30 @@ export function buildVietQrPayload(params: {
   return payload + crc16Ccitt(payload)
 }
 
+
+export const legacyTransferCode = (invoiceId: string) => 'RF' + invoiceId.replace(/-/g, '').toUpperCase();
+
+// Base 36 encodes the entire invoice UUID without truncating its uniqueness.
+export const transferCode = (invoiceId: string) =>
+  'RF' + BigInt('0x' + invoiceId.replace(/-/g, '')).toString(36).toUpperCase();
+
+export function invoiceVietQr(
+  invoice: {
+    id: string; status: string; remainingAmount: { toString(): string };
+    payeeCapturedAt: Date | null; payeeBankBin: string | null; payeeAccountNo: string | null;
+    payeeAccountName: string | null; payeeNameVerified: boolean | null;
+  },
+  property: { bankBin: string | null; bankAccountNo: string | null; bankAccountName: string | null; bankNameVerified: boolean | null },
+) {
+  const payee = invoice.payeeCapturedAt
+    ? { bankBin: invoice.payeeBankBin, bankAccountNo: invoice.payeeAccountNo,
+        bankAccountName: invoice.payeeAccountName, bankNameVerified: invoice.payeeNameVerified }
+    : property;
+  const { bankBin, bankAccountNo, bankAccountName, bankNameVerified } = payee;
+  const amount = Number(invoice.remainingAmount.toString());
+  const transferNote = transferCode(invoice.id);
+  const payload = invoice.status !== 'CANCELLED' && amount > 0 && bankBin && bankAccountNo
+    ? buildVietQrPayload({ bankBin, bankAccountNo, amount, note: transferNote })
+    : null;
+  return { bankBin, bankAccountNo, bankAccountName, bankNameVerified, amount, transferNote, payload };
+}

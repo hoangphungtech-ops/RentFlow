@@ -21,91 +21,31 @@ export const VIETQR_BANKS: [string, string][] = [
 
 const bankNames = new Map(VIETQR_BANKS)
 
-function tlv(id: string, value: string): string {
-  return id + String(value.length).padStart(2, '0') + value
-}
-
-function toAscii(text: string, maxLen: number): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, 'D')
-    .replace(/[^A-Za-z0-9 -]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toUpperCase()
-    .slice(0, maxLen)
-}
-
-function crc16Ccitt(input: string): string {
-  let crc = 0xffff
-  for (let i = 0; i < input.length; i++) {
-    crc ^= input.charCodeAt(i) << 8
-    for (let bit = 0; bit < 8; bit++) {
-      crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff
-    }
-  }
-  return crc.toString(16).toUpperCase().padStart(4, '0')
-}
-
-export function buildVietQrPayload(params: {
-  bankBin: string
-  bankAccountNo: string
+export type InvoiceVietQr = {
+  bankBin: string | null
+  bankAccountNo: string | null
+  bankAccountName: string | null
+  bankNameVerified: boolean | null
   amount: number
-  note: string
-}): string {
-  const bin = params.bankBin.replace(/\D/g, '')
-  const accountNo = params.bankAccountNo.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
-  const roundedAmount = Math.max(0, Math.round(params.amount))
-  const cleanNote = toAscii(params.note, 50)
-
-  const beneficiary = tlv('00', bin) + tlv('01', accountNo)
-  const napasAccount = tlv('00', 'A000000727') + tlv('01', beneficiary) + tlv('02', 'QRIBFTTA')
-
-  let payload =
-    tlv('00', '01') +
-    tlv('01', roundedAmount > 0 ? '12' : '11') +
-    tlv('38', napasAccount) +
-    tlv('53', '704')
-
-  if (roundedAmount > 0) payload += tlv('54', String(roundedAmount))
-  payload += tlv('58', 'VN')
-  if (cleanNote) payload += tlv('62', tlv('08', cleanNote))
-
-  payload += '6304'
-  return payload + crc16Ccitt(payload)
+  transferNote: string
+  payload: string | null
 }
 
-export function VietQrBox({
-  bankBin,
-  bankAccountNo,
-  bankAccountName,
-  amount,
-  roomCode,
-  billingPeriod,
-  invoiceId,
-  bankNameVerified,
-}: {
-  bankBin?: string | null
-  bankAccountNo?: string | null
-  bankAccountName?: string | null
-  amount: number
+export function VietQrBox({ payment, roomCode, billingPeriod }: {
+  payment: InvoiceVietQr
   roomCode: string
   billingPeriod: string
-  invoiceId?: string
-  bankNameVerified?: boolean | null
 }) {
   const [copied, setCopied] = useState('')
-  const transferNote = invoiceId ? 'RF' + invoiceId.replace(/-/g, '').toUpperCase() : toAscii(`RF ${roomCode} ${billingPeriod}`, 50)
+  const { bankBin, bankAccountNo, bankAccountName, bankNameVerified, amount, transferNote, payload } = payment
   const moneyText = new Intl.NumberFormat('vi-VN').format(Math.round(amount)) + ' đ'
 
   const qrSvg = useMemo(() => {
-    if (!bankBin || !bankAccountNo || amount <= 0) return null
+    if (!payload) return null
     try {
-      const payload = buildVietQrPayload({ bankBin, bankAccountNo, amount, note: transferNote })
       const qr = QRCode.create(payload, { errorCorrectionLevel: 'M' })
       const size = qr.modules.size
-      const margin = 2
+      const margin = 4
       const parts: string[] = []
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
@@ -118,7 +58,7 @@ export function VietQrBox({
     } catch {
       return null
     }
-  }, [bankBin, bankAccountNo, amount, transferNote])
+  }, [payload])
 
   async function copyText(label: string, value: string) {
     try {
@@ -170,7 +110,7 @@ export function VietQrBox({
         </p>
         {bankAccountName && <p><strong>Chủ tài khoản:</strong> {bankAccountName}{bankNameVerified === false && ' (chưa xác minh tên ngân hàng)'}</p>}
         <p><strong>Số tiền cần chuyển:</strong> <strong>{moneyText}</strong>{' '}
-          <button type="button" className="ghost no-print" onClick={() => copyText('AMOUNT', String(Math.round(amount)))}>
+          <button type="button" className="ghost no-print" onClick={() => copyText('AMOUNT', String(amount))}>
             {copied === 'AMOUNT' ? 'Đã chép' : 'Chép số tiền'}
           </button>
         </p>
@@ -180,11 +120,10 @@ export function VietQrBox({
             {copied === 'ND' ? 'Đã chép' : 'Chép nội dung'}
           </button>
         </p>
-        {qrSvg && <button type="button" className="ghost no-print" onClick={async () => {
-          const payload = buildVietQrPayload({ bankBin, bankAccountNo, amount, note: transferNote })
-          const link = document.createElement('a')
+        {payload && qrSvg && <button type="button" className="ghost no-print" onClick={async () => {
+              const link = document.createElement('a')
           link.href = await QRCode.toDataURL(payload, { width: 600, margin: 4 })
-          link.download = 'vietqr-' + (invoiceId ?? billingPeriod) + '.png'
+          link.download = 'vietqr-' + transferNote + '.png'
           link.click()
         }}>Tải ảnh QR</button>}
         <p className="vietqr-hint no-print">Kiểm tra người nhận trong ứng dụng ngân hàng trước khi chuyển. Sau đó gửi chứng từ để đối soát.</p>

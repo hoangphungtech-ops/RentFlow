@@ -10,3 +10,15 @@ export function demoPassword() {
   }
   return password;
 }
+
+export function configuredDemoPayee() {
+  const bankBin = process.env.RENTFLOW_DEMO_PAYEE_BIN?.trim();
+  const bankAccountNo = process.env.RENTFLOW_DEMO_PAYEE_ACCOUNT?.trim();
+  const bankAccountName = process.env.RENTFLOW_DEMO_PAYEE_NAME?.trim();
+  if (!bankBin && !bankAccountNo && !bankAccountName) return undefined;
+  if (!bankBin || !/^\d{6}$/.test(bankBin) || !bankAccountNo || !/^[A-Za-z0-9]{6,25}$/.test(bankAccountNo)
+    || !bankAccountName || bankAccountName.length > 120) {
+    throw new Error('Cấu hình tài khoản demo không đầy đủ hoặc không hợp lệ.');
+  }
+  return { bankBin, bankAccountNo, bankAccountName, bankNameVerified: false };
+}

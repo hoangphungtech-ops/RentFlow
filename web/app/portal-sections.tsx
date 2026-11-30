@@ -11,7 +11,7 @@ type Booking = {
   room: { roomCode: string; catalogueKey: string | null; listingTitle: string | null; baseRentPrice: string
     property: { name: string; address: string }; images: { id: string; alt: string }[] }
 }
-type Room = {catalogueKey?:string|null;canRequest?:boolean;awaitingAssignment?:boolean;listingFees?:{electricity:number|null;water:number|null;service:number|null}|null;id:string;roomCode:string;baseRentPrice:string;maxOccupants:number;status:string;listingTitle?:string|null;floorArea:number|null;listingStatus?:string;amenities:string|null;property:{name:string;address:string};images:{id:string;alt:string;isPrimary:boolean}[]}
+type Room = {catalogueKey?:string|null;canRequest?:boolean;awaitingAssignment?:boolean;description?:string|null;roomAddress?:string|null;videos?:{id:string;title:string}[];listingFees?:{deposit?:number|null;electricity:number|null;water:number|null;service:number|null}|null;id:string;roomCode:string;baseRentPrice:string;maxOccupants:number;status:string;listingTitle?:string|null;floorArea:number|null;listingStatus?:string;amenities:string|null;property:{name:string;address:string};images:{id:string;alt:string;isPrimary:boolean}[]}
 type AppData = { rooms:Room[]; bookings:Booking[]; maintenance:{id:string;title:string;status:string}[]; application:{status:string}|null }
 type ManagerData = {rooms:Room[];bookings:(Booking & {user:{fullName:string}})[];maintenance:{id:string;title:string;status:string;leaseId:string;assigneeId:string|null;lease:{room:{propertyId:string}}}[];staff:{propertyId:string;user:{id:string;fullName:string}}[];payments:{amount:string;confirmedAt:string}[]}
 
@@ -117,31 +117,42 @@ function ListingPhotos({ room }: { room: Room }) {
   </div>
 }
 
-async function readListingPhoto(roomId: string, photoId: string, signal: AbortSignal) {
-  const response = await fetch('/api/v10/listing-photos/' + roomId + '/' + photoId, {
-    headers: { 'X-RentFlow-Web': '1' }, signal,
-  })
+async function readListingPhoto(roomId: string, photoId: string, signal: AbortSignal, size?: 'thumb' | 'preview') {
+  const path = '/api/v10/listing-photos/' + roomId + '/' + photoId
+  const response = await fetch(path + (size ? '?size=' + size : ''), { headers: { 'X-RentFlow-Web': '1' }, signal })
   if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) {
     throw new Error('Không tải được ảnh phòng.')
   }
   return response.blob()
 }
 
-function ListingPhoto({ roomId, photo }: { roomId: string; photo: Room['images'][number] }) {
+function ListingPhoto({ roomId, photo, size, decorative = false }: {
+  roomId: string; photo: Room['images'][number]; size?: 'thumb' | 'preview'; decorative?: boolean
+}) {
+  const placeholder = useRef<HTMLSpanElement>(null)
   const [src, setSrc] = useState('')
   const [failed, setFailed] = useState(false)
   useEffect(() => {
+    const element = placeholder.current
+    if (!element) return
     const request = new AbortController()
     let url = ''
-    void readListingPhoto(roomId, photo.id, request.signal).then(blob => {
-      if (request.signal.aborted) return
-      url = URL.createObjectURL(blob)
-      setSrc(url)
-    }).catch(() => { if (!request.signal.aborted) setFailed(true) })
-    return () => { request.abort(); if (url) URL.revokeObjectURL(url) }
-  }, [roomId, photo.id])
-  if (!src) return <p role={failed ? 'alert' : 'status'}>{failed ? 'Không tải được ảnh phòng.' : 'Đang tải ảnh…'}</p>
-  return <img src={src} alt={photo.alt || 'Ảnh phòng'} />
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || request.signal.aborted) return
+      observer.disconnect()
+      void readListingPhoto(roomId, photo.id, request.signal, size).then(blob => {
+        if (request.signal.aborted) return
+        url = URL.createObjectURL(blob)
+        setSrc(url)
+      }).catch(() => { if (!request.signal.aborted) setFailed(true) })
+    }, { rootMargin: '120px' })
+    observer.observe(element)
+    return () => { observer.disconnect(); request.abort(); if (url) URL.revokeObjectURL(url) }
+  }, [roomId, photo.id, size])
+  if (src) return <img src={src} alt={decorative ? '' : photo.alt || 'Ảnh phòng'} decoding="async" />
+  return <span className="listing-photo-placeholder" ref={placeholder} role={decorative ? undefined : failed ? 'alert' : 'status'}>
+    {!decorative && (failed ? 'Không tải được ảnh phòng.' : 'Đang tải ảnh…')}
+  </span>
 }
 
 const dateLabel = (value: string) => bookingDate.format(new Date(value))
@@ -286,6 +297,7 @@ function ListingFees({ room }: { room: Room }) {
   const fees = room.listingFees
   if (!fees || Object.values(fees).every(value => value == null)) return null
   return <div className="listing-fees">
+    {fees.deposit != null && <p>Tiền cọc {vnd(fees.deposit)}</p>}
     {fees.electricity != null && <p>Điện {vnd(fees.electricity)}/kWh</p>}
     {fees.water != null && <p>Nước {vnd(fees.water)}/người (chưa xác nhận chu kỳ)</p>}
     {fees.service != null && <p>Phí dịch vụ {vnd(fees.service)} (chưa xác nhận chu kỳ)</p>}
@@ -297,30 +309,26 @@ function RoomPhotoViewer({ room }: { room: Room }) {
   const [fullscreen, setFullscreen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [retry, setRetry] = useState(0)
-  const [sources, setSources] = useState<Record<string, string | null>>({})
+  const [loaded, setLoaded] = useState<{ id: string; src: string | null }>()
   const viewer = useRef<HTMLDivElement>(null)
   const thumbnail = useRef<HTMLButtonElement>(null)
   const total = room.images.length
+  const current = room.images[index]
+  const currentId = current?.id
 
   useEffect(() => {
-    const controller = new AbortController()
-    const urls: string[] = []
-    setSources({})
-    for (const photo of room.images) {
-      void readListingPhoto(room.id, photo.id, controller.signal).then(blob => {
-        if (controller.signal.aborted) return
-        const url = URL.createObjectURL(blob)
-        urls.push(url)
-        setSources(previous => ({ ...previous, [photo.id]: url }))
-      }).catch(() => {
-        if (!controller.signal.aborted) setSources(previous => ({ ...previous, [photo.id]: null }))
-      })
-    }
-    return () => {
-      controller.abort()
-      urls.forEach(url => URL.revokeObjectURL(url))
-    }
-  }, [room.id, room.images, retry])
+    if (!currentId) return
+    const request = new AbortController()
+    let url = ''
+    void readListingPhoto(room.id, currentId, request.signal).then(blob => {
+      if (request.signal.aborted) return
+      url = URL.createObjectURL(blob)
+      setLoaded({ id: currentId, src: url })
+    }).catch(() => {
+      if (!request.signal.aborted) setLoaded({ id: currentId, src: null })
+    })
+    return () => { request.abort(); if (url) URL.revokeObjectURL(url) }
+  }, [room.id, currentId, retry])
 
   useEffect(() => {
     const sync = () => setFullscreen(document.fullscreenElement === viewer.current)
@@ -339,9 +347,8 @@ function RoomPhotoViewer({ room }: { room: Room }) {
     }
   }, [index])
 
-  if (!total) return <p>Phòng này chưa có ảnh.</p>
-  const current = room.images[index]
-  const source = sources[current.id]
+  if (!current) return <p>Phòng này chưa có ảnh.</p>
+  const source = loaded?.id === current.id ? loaded.src : undefined
 
   function selectPhoto(position: number) {
     setIndex((position + total) % total)
@@ -375,12 +382,12 @@ function RoomPhotoViewer({ room }: { room: Room }) {
     <RoomPhotoViewport key={current.id} source={source} alt={current.alt || 'Ảnh phòng'}
       position={index + 1} total={total} fullscreen={expanded || fullscreen}
       onFullscreen={() => void toggleFullscreen()} onNavigate={step => selectPhoto(index + step)}
-      onRetry={() => setRetry(value => value + 1)} />
+      onRetry={() => { setLoaded(undefined); setRetry(value => value + 1) }} />
     <div className="room-photo-thumbnails" role="group" aria-label="Ảnh thu nhỏ">
       {room.images.map((photo, position) => <button key={photo.id} type="button"
         ref={position === index ? thumbnail : undefined} aria-label={'Ảnh ' + (position + 1) + '/' + total}
         aria-pressed={position === index} onClick={() => selectPhoto(position)}>
-        {sources[photo.id] ? <img src={sources[photo.id]!} alt="" /> : <span>{position + 1}</span>}
+        <ListingPhoto roomId={room.id} photo={photo} size="thumb" decorative />
       </button>)}
     </div>
   </div>
@@ -444,7 +451,7 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
     {visible && !visible.length && <p>Không tìm thấy phòng phù hợp.</p>}
     <div className="rental-grid">{visible?.map(room => <article key={room.id} className="rental-card">
       {room.images.length > 0 ? <button className="rental-cover" aria-label="Xem ảnh phòng" onClick={() => open(room, 'details')}>
-        <ListingPhoto roomId={room.id} photo={room.images[0]} />
+        <ListingPhoto roomId={room.id} photo={room.images[0]} size="preview" />
         <span>{room.images.length} ảnh phòng · Bấm để xem</span>
       </button> : <div className="rental-cover rental-placeholder"><span>Chưa có ảnh · {district(room.property.address)}</span><b aria-hidden="true">⌂</b></div>}
       <div className="rental-card-body">
@@ -469,6 +476,14 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
         <header><h2>{title(selected.room)}</h2><button className="ghost" onClick={() => modal.current?.close()}>Đóng</button></header>
         {selected.mode === 'details' ? <>
           <RoomPhotoViewer key={selected.room.id} room={selected.room} />
+          {selected.room.roomAddress && <p>{selected.room.roomAddress}</p>}
+          {selected.room.description && <p className="listing-description">{selected.room.description}</p>}
+          {selected.room.videos?.length ? <section aria-label="Video phòng" className="listing-videos">
+            <h3>Video phòng</h3>
+            {selected.room.videos.map(video => <video key={video.id} aria-label={video.title}
+              src={'/api/v10/listing-videos/' + selected.room.id + '/' + video.id} controls preload="none" playsInline />)}
+          </section> : null}
+
           <p>{selected.room.property.address}</p>
           {selected.room.roomCode !== selected.room.catalogueKey && <p>Phòng {selected.room.roomCode}</p>}
           {selected.room.catalogueKey && <p>Mã tin {selected.room.catalogueKey}</p>}

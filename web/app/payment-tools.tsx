@@ -70,13 +70,13 @@ export function PrivatePaymentDocument({ path, label, filename, image = false }:
       <button type="button" className="ghost" disabled={busy} onClick={() => void read(true)}>Tải {label}{image ? '' : ' PDF'}</button>
     </div>
     {error && <p role="alert">{error}</p>}
-    {url && (image ? <img src={url} alt={label} /> : <iframe title={label} src={url} />)}
+    {url && (image ? <img src={url} alt={label} /> : <><a className="button ghost payment-mobile-open" href={url} target="_blank" rel="noopener">Mở {label} PDF</a>
+      <iframe title={label} src={url} /></>)}
   </div>
 }
 
-export function TransferProofForm({ invoiceId, maximum, onSaved }: { invoiceId: string; maximum: number; onSaved: () => Promise<void> }) {
+export function TransferProofForm({ invoiceId, transferNote, maximum, onSaved }: { invoiceId: string; transferNote: string; maximum: number; onSaved: () => Promise<void> }) {
   const key = useRef<string | undefined>(undefined)
-  const transferNote = 'RF' + invoiceId.replace(/-/g, '').toUpperCase()
   return <Action title="Gửi chứng từ chuyển khoản" button="Gửi đối soát" fields={[
     { ...field('amount', 'Số tiền đã chuyển', 'number'), value: String(maximum), min: '1', step: '1' },
     field('reference', 'Mã giao dịch ngân hàng'),

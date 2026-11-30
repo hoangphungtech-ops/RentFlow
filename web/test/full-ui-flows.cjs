@@ -99,7 +99,7 @@ module.exports = async function fullUiFlows({ origin, contexts, api, images, own
     await page.locator('#invoice-row-' + invoice.id).getByRole('button', { name: 'Xem sổ' }).click();
     const item = page.locator('#invoice-' + invoice.id);
     await item.getByText('Xem cách tính').click();
-    await item.getByText('Xác nhận khoản thu').waitFor();
+    await item.getByRole('button', { name: 'Xác nhận khoản thu', exact: true }).waitFor();
     await capture(page, '12-doi-soat');
   });
   await json('testketoan', 'payments/' + payment.id + '/confirm', {});

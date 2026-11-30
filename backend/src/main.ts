@@ -9,6 +9,7 @@ import { db, SessionGuard } from './auth';
 import { AccountAuthentication, AccountManagement } from './accounts';
 import { PublicController, RentalController } from './rental';
 import { PaymentDocumentsController } from './payment-documents';
+import { RoomListingEditor } from './room-listing-editor';
 import { RoomImagesController } from './room-images';
 import { RentFlowV10Controller, RentFlowRegistration } from './v10';
 
@@ -23,7 +24,7 @@ class DatabaseError implements ExceptionFilter {
   }
 }
 
-@Module({ controllers: [PublicController, RentalController, AccountAuthentication, AccountManagement, RoomImagesController, PaymentDocumentsController, RentFlowV10Controller, RentFlowRegistration], providers: [SessionGuard] })
+@Module({ controllers: [PublicController, RentalController, AccountAuthentication, AccountManagement, RoomImagesController, RoomListingEditor, PaymentDocumentsController, RentFlowV10Controller, RentFlowRegistration], providers: [SessionGuard] })
 class AppModule {}
 
 async function bootstrap() {

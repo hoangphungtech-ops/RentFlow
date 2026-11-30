@@ -27,6 +27,9 @@ services:
     environment:
       DATABASE_URL: *demo-database
       DEMO_PASSWORD: ${DEMO_PASSWORD:-Demo@2026!}
+      RENTFLOW_DEMO_PAYEE_BIN: ${RENTFLOW_DEMO_PAYEE_BIN:-}
+      RENTFLOW_DEMO_PAYEE_ACCOUNT: ${RENTFLOW_DEMO_PAYEE_ACCOUNT:-}
+      RENTFLOW_DEMO_PAYEE_NAME: ${RENTFLOW_DEMO_PAYEE_NAME:-}
       RENTFLOW_V10_DEMO: "1"
       NODE_ENV: development
     command:

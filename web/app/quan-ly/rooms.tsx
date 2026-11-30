@@ -44,7 +44,8 @@ function RoomHistory({ id, code, statuses, openLease, room, owner, refresh }: {
 
 type RoomPhotoInfo = { id: string; alt: string; sizeBytes: number; width: number; height: number; isPrimary: boolean }
 
-export function RoomList({ properties, statuses, openLease, refresh, owner, initialStatus = '', demo, invoices, leases = [] }: {
+export function RoomList({ properties, statuses, openLease, refresh, owner, initialStatus = '', demo, invoices, leases = [], onEditRoom }: {
+  onEditRoom?: (roomId: string) => void
   properties: Overview['properties']; statuses: Record<string,string>; openLease: (id: string) => void; refresh: () => Promise<void>; owner: boolean; initialStatus?: string
   demo?: boolean; invoices?: Overview['invoices']; leases?: Overview['leases']
 }) {
@@ -93,7 +94,7 @@ export function RoomList({ properties, statuses, openLease, refresh, owner, init
         Sức chứa: {room.maxOccupants} người · Đang ở (đã bàn giao): {room.occupantCount} người
       </p>{((room.status === 'AVAILABLE' && room.activeLeaseCount > 0) || (room.status === 'OCCUPIED' && room.activeLeaseCount === 0)) &&
         <p role="alert">Trạng thái phòng không khớp với hợp đồng đang giữ phòng. Hãy kiểm tra hồ sơ trước khi lập hợp đồng mới.</p>}
-      {owner && <RoomStatusControl room={room} refresh={refresh} />}<RoomGallery roomId={room.id} roomCode={room.roomCode} images={room.images ?? []} refresh={refresh} />
+      {owner && <RoomStatusControl room={room} refresh={refresh} />}{onEditRoom && <button type="button" className="ghost" onClick={() => onEditRoom(room.id)}>Chỉnh sửa phòng &amp; album</button>}<RoomGallery roomId={room.id} roomCode={room.roomCode} images={room.images ?? []} refresh={refresh} />
       <RoomHistory id={room.id} code={room.roomCode} statuses={statuses} openLease={openLease} room={room} owner={owner} refresh={refresh} /></div>)}
     </section>)}
   </>
@@ -191,7 +192,7 @@ function RoomGallery({ roomId, roomCode, images, refresh }: {
   }
 
   return <section className="room-gallery" aria-label={'Ảnh phòng ' + roomCode}>
-    <h3>Ảnh phòng {roomCode} ({images.length}/12)</h3>
+    <h3>Ảnh phòng {roomCode} ({images.length}/14)</h3>
     {preview && <figure className="room-preview"><img className="room-photo" src={preview} alt={'Xem trước ảnh phòng ' + roomCode} /><figcaption>Xem trước ảnh được chọn</figcaption></figure>}
     <div className="room-gallery-grid">
       {images.map(image => <figure className="room-image-card" data-room-image-id={image.id} key={image.id}>
@@ -206,7 +207,7 @@ function RoomGallery({ roomId, roomCode, images, refresh }: {
         </figcaption>
       </figure>)}
     </div>
-    {images.length < 12 && <label className="image-action">Thêm ảnh phòng {roomCode} · JPEG, PNG hoặc WebP, tối đa 8 MB
+    {images.length < 14 && <label className="image-action">Thêm ảnh phòng {roomCode} · JPEG, PNG hoặc WebP, tối đa 8 MB
       <input aria-label={'Thêm ảnh phòng ' + roomCode} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
         onChange={event => { void upload(event.currentTarget.files?.[0]); event.currentTarget.value = '' }} />
     </label>}
