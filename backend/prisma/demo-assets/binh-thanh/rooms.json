@@ -1,0 +1,97 @@
+{
+  "currency": "VND",
+  "notes": "Mã key là mã tích hợp đề xuất; null là chưa xác nhận. Chu kỳ phí nước và dịch vụ chưa xác nhận. Không tự công bố phòng có status null là còn trống.",
+  "rooms": [
+    {
+      "key": "DBP001",
+      "room_number": null,
+      "name": "Căn hộ Điện Biên Phủ",
+      "address": "391 Điện Biên Phủ",
+      "monthly_rent_vnd": 14000000,
+      "area_m2": null,
+      "status": null,
+      "electricity_vnd_per_kwh": null,
+      "water_vnd_per_person": null,
+      "service_fee_vnd": null,
+      "amenities": [],
+      "district": "Bình Thạnh",
+      "city": "TP.HCM",
+      "images": [
+        "images/DBP001/01.webp",
+        "images/DBP001/02.webp",
+        "images/DBP001/03.webp",
+        "images/DBP001/04.webp",
+        "images/DBP001/05.webp",
+        "images/DBP001/06.webp",
+        "images/DBP001/07.webp",
+        "images/DBP001/08.webp"
+      ],
+      "cover_image": "images/DBP001/03.webp"
+    },
+    {
+      "key": "DTT202",
+      "room_number": "202",
+      "name": "Studio gác lửng Đặng Thùy Trâm",
+      "address": "1/43 Đặng Thùy Trâm",
+      "monthly_rent_vnd": 5500000,
+      "area_m2": null,
+      "status": null,
+      "electricity_vnd_per_kwh": 4000,
+      "water_vnd_per_person": 100000,
+      "service_fee_vnd": 150000,
+      "amenities": [
+        "Gác lửng",
+        "Bếp"
+      ],
+      "district": "Bình Thạnh",
+      "city": "TP.HCM",
+      "images": [
+        "images/DTT202/01.webp",
+        "images/DTT202/02.webp",
+        "images/DTT202/03.webp",
+        "images/DTT202/04.webp",
+        "images/DTT202/05.webp",
+        "images/DTT202/06.webp",
+        "images/DTT202/07.webp"
+      ],
+      "cover_image": "images/DTT202/04.webp"
+    },
+    {
+      "key": "XVNT202",
+      "room_number": "202",
+      "name": "Căn hộ Studio 202 Xô Viết Nghệ Tĩnh",
+      "address": "834 Xô Viết Nghệ Tĩnh",
+      "monthly_rent_vnd": 7600000,
+      "area_m2": 35,
+      "status": "available",
+      "electricity_vnd_per_kwh": null,
+      "water_vnd_per_person": null,
+      "service_fee_vnd": null,
+      "amenities": [
+        "Phòng khách",
+        "Bếp",
+        "Ban công",
+        "Máy giặt riêng"
+      ],
+      "district": "Bình Thạnh",
+      "city": "TP.HCM",
+      "images": [
+        "images/XVNT202/01.webp",
+        "images/XVNT202/02.webp",
+        "images/XVNT202/03.webp",
+        "images/XVNT202/04.webp",
+        "images/XVNT202/05.webp",
+        "images/XVNT202/06.webp",
+        "images/XVNT202/07.webp",
+        "images/XVNT202/08.webp",
+        "images/XVNT202/09.webp",
+        "images/XVNT202/10.webp",
+        "images/XVNT202/11.webp",
+        "images/XVNT202/12.webp",
+        "images/XVNT202/13.webp",
+        "images/XVNT202/14.webp"
+      ],
+      "cover_image": "images/XVNT202/07.webp"
+    }
+  ]
+}

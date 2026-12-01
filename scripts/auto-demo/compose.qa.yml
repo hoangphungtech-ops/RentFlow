@@ -1,0 +1,14 @@
+services:
+  mysql:
+    mem_limit: 768m
+    command: ["--innodb-buffer-pool-size=128M", "--performance-schema=OFF"]
+  api:
+    mem_limit: 512m
+    depends_on: !override
+      mysql:
+        condition: service_healthy
+  web:
+    image: rentflow-deepqa-room-search:1201
+    mem_limit: 512m
+    ports: !override
+      - "127.0.0.1:32516:3000"
