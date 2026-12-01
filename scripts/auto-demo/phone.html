@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RentFlow</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #eaf0ee; font: 16px system-ui, sans-serif }
+  .device { position: relative; flex: none; overflow: hidden; isolation: isolate; background: #fff; transform-origin: top left; border-radius: 45px; outline: 7px solid #152823; box-shadow: 0 20px 60px 10px #173b3650 }
+  .device[data-device=android] { border-radius: 35px }
+  .home, iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
+  .home { color: #fff; background: radial-gradient(ellipse at 10% 3%, #658bb8 0%, transparent 51%), linear-gradient(158deg,#182e63,#335f92 52%,#162c58); transition: opacity .32s }
+  [data-device=android] .home { background: radial-gradient(ellipse at 93% 6%, #769c75 0%, transparent 53%), linear-gradient(148deg,#1e4944,#39756a 54%,#233b41) }
+  .status { display: flex; justify-content: space-between; align-items: center; padding: 21px 28px; font-weight: 700; font-variant-numeric: tabular-nums }
+  .signals { display: flex; gap: 8px; align-items: center }
+  .battery { width: 22px; height: 11px; border: 1px solid currentColor; border-radius: 3px; position: relative; padding: 1px }
+  .battery::before { content: ""; display: block; width: 85%; height: 100%; background: currentColor; border-radius: 1px }
+  .battery::after { content: ""; position: absolute; right: -3px; top: 3px; width: 2px; height: 4px; background: currentColor }
+  .sensor { position: absolute; pointer-events: none; top: 13px; left: 50%; translate: -50%; width: 95px; height: 24px; border-radius: 30px; background: #101815 }
+  [data-device=android] .sensor { width: 13px; height: 13px; top: 15px }
+  .app { position: absolute; top: 115px; left: 36px; display: grid; justify-items: center; gap: 8px; padding: 8px; border: 0; color: inherit; background: transparent; font: 600 15px system-ui; cursor: pointer }
+  [data-device=android] .app { top: 133px }
+  .app img { width: 75px; height: 75px; border-radius: 19px; box-shadow: 0 6px 16px #0b232c65 }
+  [data-device=android] .app img { border-radius: 50% }
+  iframe { background: #fff; visibility: hidden; opacity: 0; transform: scale(.94); transition: transform .32s ease, opacity .32s ease, visibility .32s }
+  [data-open=true] iframe { visibility: visible; opacity: 1; transform: scale(1) }
+  [data-open=true] .home { opacity: 0; pointer-events: none }
+  .home-button { position: fixed; z-index: 2; bottom: max(8px, env(safe-area-inset-bottom)); left: 50%; translate: -50%; width: 126px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 15px; background: #18322d; cursor: pointer }
+  .home-button::after, .home-indicator { content: ""; width: 93px; height: 4px; border-radius: 9px; background: #fff }
+  .home-button[hidden] { display: none }
+  .home-indicator { position: absolute; bottom: 13px; left: 50%; translate: -50% }
+  .pointer { position: fixed; z-index: 3; left: 0; top: 0; width: 19px; height: 23px; pointer-events: none; background: #fff; filter: drop-shadow(0 0 2px #0c231e); clip-path: polygon(0 0, 0 94%, 30% 69%, 51% 100%, 65% 91%, 45% 61%, 91% 61%); opacity: 0 }
+  .pointer[data-show=true] { opacity: 1 }
+  @media (prefers-reduced-motion: reduce) { .home, iframe { transition: none } }
+</style>
+<div id="stage"><div class="device" data-device="ios" data-open="false">
+  <div class="home">
+    <div class="status"><time></time><div class="signals">
+      <svg viewBox="0 0 20 16" width="18" height="15" role="img" aria-label="Wi-Fi"><path d="M1 4q9-7 18 0M4 8q6-5 12 0M7 12q3-3 6 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="15" r="1" fill="currentColor"/></svg>
+      <span class="battery" role="img" aria-label="Pin"></span>
+    </div></div>
+    <div class="sensor" aria-hidden="true"></div>
+    <button type="button" class="app"><img alt="" src="/icons/rentflow-192.png">RentFlow</button>
+    <span class="home-indicator" aria-hidden="true"></span>
+  </div>
+  <iframe title="RentFlow Web" width="390" height="844" inert allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+</div></div>
+<button type="button" class="home-button" aria-label="Home" hidden></button>
+<span class="pointer" aria-hidden="true"></span>
+<script>
+  const stage = document.querySelector('#stage');
+  const device = document.querySelector('.device');
+  const frame = document.querySelector('iframe');
+  const app = document.querySelector('.app');
+  const home = document.querySelector('.home');
+  const homeButton = document.querySelector('.home-button');
+  const pointer = document.querySelector('.pointer');
+  const sizes = { ios: [390, 844], android: [412, 915] };
+  function fit() {
+    const [width, height] = sizes[device.dataset.device];
+    const scale = Math.min(1, (innerWidth - 32) / width, (innerHeight - 96) / height);
+    Object.assign(stage.style, {width: width * scale + 'px', height: height * scale + 'px'});
+    Object.assign(device.style, {width: width + 'px', height: height + 'px', transform: 'scale(' + scale + ')'});
+  }
+  function clock() { document.querySelector('time').textContent = new Intl.DateTimeFormat('vi-VN', {hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Bangkok'}).format(new Date()); }
+  function show(open) {
+    device.dataset.open = String(open);
+    frame.inert = !open;
+    home.inert = open;
+    homeButton.hidden = !open;
+    if (open && !frame.getAttribute('src')) frame.src = '/login';
+    if (!open) app.focus({preventScroll:true});
+  }
+  window.setRentFlowDevice = mode => { device.dataset.device = mode; fit(); };
+  app.addEventListener('click', () => show(true));
+  homeButton.addEventListener('click', () => show(false));
+  document.addEventListener('pointermove', event => {
+    pointer.style.transform = 'translate(' + event.clientX + 'px,' + event.clientY + 'px)';
+  });
+  window.addEventListener('resize', fit);
+  fit();
+  clock();
+  setInterval(clock, 10000);
+</script>

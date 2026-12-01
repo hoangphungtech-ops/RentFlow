@@ -1,0 +1,6 @@
+ALTER TABLE `Property` MODIFY `ownerId` CHAR(36) NULL;
+ALTER TABLE `Room`
+  MODIFY `status` ENUM('AVAILABLE','UNKNOWN','OCCUPIED','MAINTENANCE') NOT NULL DEFAULT 'AVAILABLE',
+  ADD COLUMN `catalogueKey` VARCHAR(30) NULL,
+  ADD COLUMN `listingFees` JSON NULL,
+  ADD UNIQUE INDEX `Room_catalogueKey_key` (`catalogueKey`);

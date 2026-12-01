@@ -1,0 +1,112 @@
+name: rentflow-v10-phung-demo
+
+x-demo-database: &demo-database mysql://rentflow:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}@mysql:3306/rentflow_v10_demo
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: rentflow_v10_demo
+      MYSQL_USER: rentflow
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    volumes:
+      - rentflow_v10_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol tcp -h 127.0.0.1 -u rentflow rentflow_v10_demo -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
+
+  prepare:
+    image: rentflow-v10-backend:demo
+    build:
+      context: ./backend
+      target: build
+    environment:
+      DATABASE_URL: *demo-database
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      RENTFLOW_DEMO_PAYEE_BIN: ${RENTFLOW_DEMO_PAYEE_BIN:-}
+      RENTFLOW_DEMO_PAYEE_ACCOUNT: ${RENTFLOW_DEMO_PAYEE_ACCOUNT:-}
+      RENTFLOW_DEMO_PAYEE_NAME: ${RENTFLOW_DEMO_PAYEE_NAME:-}
+      RENTFLOW_V10_DEMO: "1"
+      NODE_ENV: development
+    command:
+      - sh
+      - -ec
+      - |
+        ./node_modules/.bin/prisma migrate deploy
+        if [ ! -f /app/uploads/.v9-seeded ]; then
+          node dist/prisma/seed.js
+          touch /app/uploads/.v9-seeded
+        fi
+        node dist/prisma/seed-v10.js
+        node dist/prisma/seed-rbac.js
+        node dist/prisma/seed-rotate-demo-password.js
+    volumes:
+      - rentflow_v10_uploads:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  api:
+    image: rentflow-v10-backend:demo
+    restart: unless-stopped
+    build:
+      context: ./backend
+      target: build
+    environment:
+      DATABASE_URL: *demo-database
+      RENTFLOW_V10_DEMO: "1"
+      API_HOST: 0.0.0.0
+      NODE_ENV: development
+      UPLOAD_DIR: /app/uploads
+    command:
+      - sh
+      - -ec
+      - |
+        attempt=0
+        until printf 'SELECT 1;\n' | ./node_modules/.bin/prisma db execute --stdin --schema prisma/schema.prisma >/dev/null 2>&1; do
+          attempt=$$((attempt + 1))
+          if [ "$$attempt" -ge 40 ]; then
+            echo 'RentFlow API: demo database is not ready.' >&2
+            exit 1
+          fi
+          sleep 2
+        done
+        exec node dist/src/main.js
+    volumes:
+      - rentflow_v10_uploads:/app/uploads
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+      mysql:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  web:
+    restart: unless-stopped
+    build:
+      context: ./web
+      args:
+        RENTFLOW_API_ORIGIN: http://api:3001
+    ports:
+      - "127.0.0.1:${RENTFLOW_WEB_PORT:-32512}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+volumes:
+  rentflow_v10_mysql:
+  rentflow_v10_uploads:
