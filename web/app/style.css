@@ -175,7 +175,12 @@ details{border:1px solid var(--line);border-radius:.5rem;padding:.65rem;margin:.
 .rental-subtitle { margin: 0 0 1.1rem; color: #4b6258; }
 .rental-filters, .rental-card { border: 1px solid #e0ebe5; background: white; border-radius: .85rem; box-shadow: 0 7px 21px #15372f0a; }
 .rental-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, .25fr) minmax(8rem, .25fr); gap: .5rem; padding: .7rem; margin-bottom: .9rem; }
-.rental-filters input, .rental-filters select { min-width: 0; }
+.rental-filters { align-items: end; }
+.rental-filters input, .rental-filters select { min-width: 0; width: 100%; }
+.rental-price-filter { display: grid; grid-column: 1 / -1; min-width: 0; gap: .3rem; font-weight: 600; }
+.rental-price-filter select { min-height: 44px; font-weight: 400; }
+.rental-results { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .9rem; }
+.rental-results p { margin: 0; }
 .rental-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
 .rental-card { min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
 .rental-cover { position: relative; aspect-ratio: 16 / 10; width: 100%; border: 0; border-radius: 0; padding: 0; background: #cfe3d9; color: #164236; display: grid; place-items: center; overflow: hidden; }
@@ -202,8 +207,9 @@ details{border:1px solid var(--line);border-radius:.5rem;padding:.65rem;margin:.
 .booking-conversation article p { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 1080px) { .rental-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) { .rental-grid, .rental-filters, .booking-inbox { grid-template-columns: minmax(0, 1fr); } }
-@media (min-width: 621px) {
-  .rental-filters { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(7rem, .28fr)); }
+@media (min-width: 1040px) {
+  .rental-filters { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(8rem, .42fr)) minmax(13rem, .55fr) minmax(10.5rem, .45fr); }
+  .rental-price-filter { grid-column: auto; }
 }
 
 .owner-workspace .owner-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -515,7 +521,7 @@ textarea { font: inherit; border: 1px solid #9eb5aa; border-radius: .55rem; padd
     gap: .18rem; padding: .2rem .12rem; font-size: clamp(.66rem, 2.05vw, .79rem); overflow-wrap: anywhere; }
   .workspace-sidebar .workspace-mobile-nav button span { display: block; }
   .rental-filters { grid-template-columns: repeat(2,minmax(0,1fr)); padding: .65rem; gap: .35rem .5rem; }
-  .rental-filters input:first-child { grid-column: 1 / -1; }
+  .rental-filters > :is(input:first-child, select:last-child) { grid-column: 1 / -1; }
   .rental-filters :is(input,select) { margin: 0; }
   .rental-cover { aspect-ratio: 4 / 3; background: #e3efe8; }
   .rental-cover img { object-fit: contain; }

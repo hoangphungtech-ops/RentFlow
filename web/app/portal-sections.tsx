@@ -393,11 +393,22 @@ function RoomPhotoViewer({ room }: { room: Room }) {
   </div>
 }
 
+const monthlyRentRanges = [
+  { label: 'Dưới 2 triệu', max: 2_000_000 },
+  { label: 'Từ 2 – dưới 3 triệu', min: 2_000_000, max: 3_000_000 },
+  { label: 'Từ 3 – dưới 5 triệu', min: 3_000_000, max: 5_000_000 },
+  { label: 'Từ 5 – dưới 7 triệu', min: 5_000_000, max: 7_000_000 },
+  { label: 'Từ 7 – dưới 10 triệu', min: 7_000_000, max: 10_000_000 },
+  { label: 'Từ 10 – dưới 15 triệu', min: 10_000_000, max: 15_000_000 },
+  { label: 'Từ 15 – dưới 20 triệu', min: 15_000_000, max: 20_000_000 },
+  { label: 'Từ 20 triệu trở lên', min: 20_000_000 },
+]
+
 function RoomGallery({ onRequests }: { onRequests: () => void }) {
   const [rooms, setRooms] = useState<Room[]>()
   const [search, setSearch] = useState('')
   const [area, setArea] = useState('')
-  const [max, setMax] = useState('')
+  const [priceRange, setPriceRange] = useState('')
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState('')
   const [error, setError] = useState('')
@@ -420,11 +431,21 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
   const district = (address: string) => address.match(/Bình Thạnh|Phú Nhuận/i)?.[0] ?? 'Khu vực khác'
   const areas = [...new Set((rooms ?? []).map(room => district(room.property.address)))]
   const statusLabels: Record<string, string> = { UNKNOWN: 'Chưa xác nhận', AVAILABLE: 'Còn trống', OCCUPIED: 'Đang thuê', MAINTENANCE: 'Đang bảo trì', RESERVED: 'Đã đặt trước' }
+  const range = priceRange === '' ? undefined : monthlyRentRanges[Number(priceRange)]
   const visible = rooms?.filter(room => (!area || district(room.property.address) === area)
-    && (!status || room.status === status) && (!max || Number(room.baseRentPrice) <= Number(max))
+    && (!status || room.status === status)
+    && (range?.min === undefined || Number(room.baseRentPrice) >= range.min)
+    && (range?.max === undefined || Number(room.baseRentPrice) < range.max)
     && fold([title(room), room.catalogueKey, room.roomCode, room.property.address, room.amenities].join(' ')).includes(fold(search.trim())))
   if (sort) visible?.sort((left, right) =>
     (Number(left.baseRentPrice) - Number(right.baseRentPrice)) * (sort === 'asc' ? 1 : -1))
+  function clearFilters() {
+    setSearch('')
+    setArea('')
+    setStatus('')
+    setPriceRange('')
+    setSort('')
+  }
   function open(room: Room, mode: 'details' | 'request') {
     setSubmitted(false)
     setSelected({ room, mode })
@@ -439,7 +460,13 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
       <select aria-label="Trạng thái phòng" value={status} onChange={event => setStatus(event.target.value)}>
         <option value="">Mọi trạng thái</option>{Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <input aria-label="Giá tối đa mỗi tháng" placeholder="Giá tối đa (VNĐ)" type="number" min="0" value={max} onChange={event => setMax(event.target.value)} />
+      <label className="rental-price-filter">
+        Khoảng giá thuê/tháng
+        <select value={priceRange} onChange={event => setPriceRange(event.target.value)}>
+          <option value="">Tất cả mức giá</option>
+          {monthlyRentRanges.map((range, index) => <option key={range.label} value={index}>{range.label}</option>)}
+        </select>
+      </label>
       <select aria-label="Sắp xếp giá thuê" value={sort} onChange={event => setSort(event.target.value)}>
         <option value="">Phòng ưu tiên</option>
         <option value="asc">Giá thấp đến cao</option>
@@ -447,7 +474,10 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
       </select>
     </div>
     {error && <p role="alert" className="error">{error}</p>}
-    {!rooms && !error && <p role="status">Đang tải phòng…</p>}
+    {!error && <div className="rental-results">
+      <p role="status">{visible ? `Tìm thấy ${visible.length} phòng` : 'Đang tải phòng…'}</p>
+      <button type="button" className="ghost" onClick={clearFilters} disabled={!search && !area && !status && !priceRange && !sort}>Xóa bộ lọc</button>
+    </div>}
     {visible && !visible.length && <p>Không tìm thấy phòng phù hợp.</p>}
     <div className="rental-grid">{visible?.map(room => <article key={room.id} className="rental-card">
       {room.images.length > 0 ? <button className="rental-cover" aria-label="Xem ảnh phòng" onClick={() => open(room, 'details')}>
