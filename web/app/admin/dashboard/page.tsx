@@ -27,6 +27,12 @@ function Admin() {
    (!roomRegion || (room.property.regionCode ?? 'UNCLASSIFIED') === roomRegion) &&
    (!listingStatus || room.listingStatus === listingStatus))
  const [viewer,setViewer]=useState('');const [error,setError]=useState('')
+ const [health, setHealth] = useState('Đang kiểm tra…')
+ async function checkHealth() {
+   setHealth('Đang kiểm tra…')
+   try { await api('health'); setHealth('API và cơ sở dữ liệu đang hoạt động') }
+   catch { setHealth('Không xác nhận được kết nối API hoặc cơ sở dữ liệu') }
+ }
  async function refresh(){setData(await api<AdminData>('v10/admin'))}
  async function moderateRoom(id:string, approve:boolean) {
    setError('')
@@ -34,6 +40,7 @@ function Admin() {
    catch (failure) { setError(failure instanceof Error ? failure.message : 'Không thể cập nhật tin phòng.') }
  }
  useEffect(()=>{
+  void checkHealth()
   Promise.all([refresh(),api<{fullName:string}>('v10/me').then(actor=>setViewer(actor.fullName))]).catch(e=>{
    if(e instanceof ApiError&&e.status===401)router.replace('/login');else setError(e.message)
   })
@@ -42,6 +49,10 @@ function Admin() {
  <PortalSidebar label="Cổng quản trị hệ thống" sections={['Tổng quan','Tài khoản','Duyệt tin phòng','Đơn chủ trọ','Nhật ký']} active={tab} onSelect={section=>{setRoomRegion('');setListingStatus('');setTab(section)}}
    quick={[[ 'Tổng quan', 'Tổng quan' ], [ 'Tài khoản', 'Tài khoản' ], [ 'Duyệt tin phòng', 'Duyệt tin' ], [ 'Nhật ký', 'Nhật ký' ]]} />
  <div className="workspace-content"><header className="mast"><Link href="/" className="brand">RentFlow</Link><span className="workspace-user">{viewer}</span><DemoModeLink /><button onClick={async()=>{await api('logout','',{}).catch(()=>{});router.replace('/login')}}>Đăng xuất</button></header><main className="shell"><h1>{tab}</h1>{error ? <p className="error" role="alert">{error}</p> : !data && <p role="status">Đang tải…</p>}
+ {tab==='Tổng quan'&&<section className="card" aria-label="Tình trạng hệ thống">
+   <h2>Tình trạng hệ thống</h2><p role="status">{health}</p>
+   <button type="button" className="ghost" onClick={() => void checkHealth()}>Kiểm tra lại</button>
+ </section>}
  {tab==='Tổng quan'&&<RegionSummary />}
  {tab==='Tổng quan'&&<div className="tiles"><article><h2>Tài khoản</h2><strong>{data?.users.length??'…'}</strong><button className="ghost metric-link" onClick={()=>setTab('Tài khoản')}>Xem tài khoản</button></article><article><h2>Tin phòng chờ duyệt</h2><strong>{data?.rooms.filter(room=>room.listingStatus==='PENDING').length??'…'}</strong><button className="ghost metric-link" onClick={()=>{setRoomRegion('');setListingStatus('PENDING');setTab('Duyệt tin phòng')}}>Xem tin chờ duyệt</button></article><article><h2>Đơn chủ trọ chờ duyệt</h2><strong>{data?.applications.filter(row=>row.status==='PENDING').length??'…'}</strong><button className="ghost metric-link" onClick={()=>setTab('Đơn chủ trọ')}>Xem đơn chờ duyệt</button></article></div>}
  {tab==='Tài khoản'&&data?.users.map(u=><article className="card admin-account-card" key={u.id}>

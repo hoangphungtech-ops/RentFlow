@@ -6,14 +6,17 @@ import { RoomPhotoViewport } from './room-photo-viewport'
 import type { Overview } from './quan-ly/dashboard'
 
 type Booking = {
+  contactPhone?: string | null
   id: string; status: string; kind: string; note: string; createdAt: string; visitDate: string | null
   reviewResponse: string | null; rejectionReason: string | null; user?: { fullName: string }
   room: { roomCode: string; catalogueKey: string | null; listingTitle: string | null; baseRentPrice: string
     property: { name: string; address: string }; images: { id: string; alt: string }[] }
 }
-type Room = {catalogueKey?:string|null;canRequest?:boolean;awaitingAssignment?:boolean;description?:string|null;roomAddress?:string|null;videos?:{id:string;title:string}[];listingFees?:{deposit?:number|null;electricity:number|null;water:number|null;service:number|null}|null;id:string;roomCode:string;baseRentPrice:string;maxOccupants:number;status:string;listingTitle?:string|null;floorArea:number|null;listingStatus?:string;amenities:string|null;property:{name:string;address:string;regionCode?:string|null};images:{id:string;alt:string;isPrimary:boolean}[]}
-type AppData = { rooms:Room[]; bookings:Booking[]; maintenance:{id:string;title:string;status:string}[]; application:{status:string}|null }
-type ManagerData = {rooms:Room[];bookings:(Booking & {user:{fullName:string}})[];maintenance:{id:string;title:string;status:string;leaseId:string;assigneeId:string|null;lease:{room:{propertyId:string}}}[];staff:{propertyId:string;user:{id:string;fullName:string}}[];payments:{amount:string;confirmedAt:string}[]}
+type Room = {ownerContactPhone?:string|null;catalogueKey?:string|null;canRequest?:boolean;awaitingAssignment?:boolean;description?:string|null;roomAddress?:string|null;videos?:{id:string;title:string}[];listingFees?:{deposit?:number|null;electricity:number|null;water:number|null;service:number|null}|null;id:string;roomCode:string;baseRentPrice:string;maxOccupants:number;status:string;listingTitle?:string|null;floorArea:number|null;listingStatus?:string;amenities:string|null;property:{name:string;address:string;regionCode?:string|null};images:{id:string;alt:string;isPrimary:boolean}[]}
+type Maintenance = { id: string; title: string; description: string; status: string; resultNote?: string | null;
+  lease: { room: { roomCode: string; propertyId: string; property: { name: string } } } }
+type AppData = { rooms:Room[]; bookings:Booking[]; maintenance:Maintenance[]; application:{status:string}|null }
+type ManagerData = {rooms:Room[];bookings:(Booking & {user:{fullName:string}})[];maintenance:(Maintenance & { assigneeId: string | null })[];staff:{propertyId:string;user:{id:string;fullName:string}}[];payments:{amount:string;confirmedAt:string}[]}
 
 export function PortalSection({tab,role,overview,refresh,navigate}:{tab:string;role:'user'|'manager';overview:Overview;refresh:()=>Promise<void>;navigate:(section:string)=>void}) {
   const [data,setData]=useState<AppData|ManagerData>()
@@ -31,7 +34,7 @@ export function PortalSection({tab,role,overview,refresh,navigate}:{tab:string;r
   }
   useEffect(() => {
     if (['Yêu cầu của tôi', 'Phản hồi', 'Trao đổi', 'Yêu cầu thuê', 'Bảo trì', 'Đăng phòng', ...(role === 'user' ? ['Cài đặt'] : [])].includes(tab)) void load()
-  }, [tab])
+  }, [tab, overview.regionFilter])
   const feedback = <>{busy && <p role="status">Đang tải…</p>}{message && <p role="alert" className="error">{message}</p>}</>
   if (tab==='Tìm phòng' && role==='user') return <RoomGallery onRequests={() => navigate('Yêu cầu của tôi')} />
   if (role === 'user' && ['Yêu cầu của tôi', 'Phản hồi', 'Trao đổi'].includes(tab)) {
@@ -68,7 +71,17 @@ export function PortalSection({tab,role,overview,refresh,navigate}:{tab:string;r
     const d=data as AppData|undefined
     return <section className="card"><h2>Báo sự cố</h2>{feedback}
       {overview.leases.filter(l=>l.status==='ACTIVE').map(lease=><Action key={lease.id} title={'Phòng '+lease.room.roomCode+' · Gửi yêu cầu'} fields={[field('title','Sự cố'),field('description','Mô tả')]} submit={async value=>{await api('v10/user/leases/'+lease.id+'/maintenance','',value);await load()}}/>)}
-      {d?.maintenance.map(item=><p key={item.id}>{item.title} · {stateLabel(item.status)}</p>)}
+      <div className="maintenance-list">
+        <h2>Tiến độ sự cố</h2>
+        <button type="button" className="ghost" onClick={() => void load()} disabled={busy}>Tải lại tiến độ</button>
+        {d?.maintenance.length === 0 && <p>Chưa gửi yêu cầu bảo trì.</p>}
+        {d?.maintenance.map(item => <article key={item.id} className="card maintenance-ticket">
+          <h3>{item.title} · {stateLabel(item.status)}</h3>
+          <p>{item.lease.room.property.name} · Phòng {item.lease.room.roomCode}</p>
+          <p>{item.description}</p>
+          {item.resultNote && <p><strong>Kết quả xử lý</strong> {item.resultNote}</p>}
+        </article>)}
+      </div>
     </section>
   }
   if(role==='manager'&&(tab==='Đăng phòng'||tab==='Bảo trì')) {
@@ -83,14 +96,29 @@ export function PortalSection({tab,role,overview,refresh,navigate}:{tab:string;r
           { ...field('amenities', 'Tiện nghi', 'text', true), value: room.amenities ?? '' },
         ]} submit={async value => { await api('v10/manager/rooms/' + room.id + '/listing', '', value); await load() }} />
       </article>)}
+      {tab === 'Bảo trì' && <button type="button" className="ghost" onClick={() => void load()} disabled={busy}>Tải lại công việc</button>}
       {tab==='Bảo trì' && d && !d.maintenance.length && <p>Chưa có công việc bảo trì trong phạm vi.</p>}
-      {tab==='Bảo trì'&&d?.maintenance.map(row=><article key={row.id} className="card">
-        <h3>{row.title}</h3><p>{stateLabel(row.status)}</p>
-        {row.status!=='DONE'&&<>
-          <Action title="Cập nhật tiến độ" submit={async()=>{await api('v10/manager/maintenance/'+row.id,'',{status:row.status==='OPEN'?'IN_PROGRESS':'DONE'});await load()}}/>
-          {d.staff.some(entry=>entry.propertyId===row.lease.room.propertyId) && <Action title="Giao việc" fields={[{key:'assigneeId',label:'Nhân viên',value:row.assigneeId??'',options:d.staff.filter(entry=>entry.propertyId===row.lease.room.propertyId).map(entry=>[entry.user.id,entry.user.fullName])}]} submit={async value=>{await api('v10/manager/maintenance/'+row.id+'/assign','',value);await load()}}/>}
-        </>}
-      </article>)}
+      {tab === 'Bảo trì' && d?.maintenance.map(row => {
+        const staff = d.staff.filter(entry => entry.propertyId === row.lease.room.propertyId)
+        const assigned = staff.find(entry => entry.user.id === row.assigneeId)
+        const next = row.status === 'OPEN' ? 'IN_PROGRESS' : 'DONE'
+        return <article key={row.id} className="card maintenance-ticket">
+          <h3>{row.title}</h3>
+          <p><strong>{stateLabel(row.status)}</strong> · {row.lease.room.property.name} · Phòng {row.lease.room.roomCode}</p>
+          <p>{row.description}</p>
+          {assigned && <p>Phụ trách · {assigned.user.fullName}</p>}
+          {row.resultNote && <p><strong>Kết quả xử lý</strong> {row.resultNote}</p>}
+          {row.status !== 'DONE' && <>
+            <Action title="Cập nhật tiến độ"
+              fields={next === 'DONE' ? [{ ...field('resultNote', 'Ghi chú kết quả xử lý', 'text', true), maxLength: 255 }] : []}
+              extra={<p>Trạng thái tiếp theo · {stateLabel(next)}</p>}
+              submit={async values => { await api('v10/manager/maintenance/' + row.id, '', { ...values, status: next }); await load() }} />
+            {staff.length > 0 && <Action title="Giao việc" fields={[{ key: 'assigneeId', label: 'Nhân viên',
+              value: row.assigneeId ?? '', options: staff.map(entry => [entry.user.id, entry.user.fullName]) }]}
+              submit={async value => { await api('v10/manager/maintenance/' + row.id + '/assign', '', value); await load() }} />}
+          </>}
+        </article>
+      })}
     </section>
   }
   if(role==='manager'&&tab==='Điện nước') return <section className="card"><h2>Chỉ số và ảnh đối chiếu</h2>
@@ -237,6 +265,7 @@ function BookingList({ bookings, renter, reload }: { bookings: Booking[]; renter
       </div>
       <dl>
         {item.user && <div><dt>Người gửi</dt><dd>{item.user.fullName}</dd></div>}
+        <div><dt>Số điện thoại liên hệ</dt><dd>{item.contactPhone ? <a href={'tel:' + item.contactPhone}>{item.contactPhone}</a> : 'Chưa cung cấp'}</dd></div>
         <div><dt>Loại yêu cầu</dt><dd>{item.kind === 'RENT' ? 'Thuê phòng' : 'Xem phòng'}</dd></div>
         <div><dt>Thời điểm gửi</dt><dd>{bookingDate.format(new Date(item.createdAt))}</dd></div>
         <div><dt>{item.kind === 'RENT' ? 'Dự kiến bắt đầu thuê' : 'Lịch xem mong muốn'}</dt>
@@ -404,6 +433,12 @@ const monthlyRentRanges = [
   { label: 'Từ 20 triệu trở lên', min: 20_000_000 },
 ]
 
+function OwnerContact({ room, floating = false }: { room: Room; floating?: boolean }) {
+  if (!room.ownerContactPhone) return null
+  const phone = room.ownerContactPhone
+  return <a className={'rf-owner-contact' + (floating ? ' rf-owner-contact-floating' : '')} href={'tel:' + phone} aria-label={'Gọi chủ trọ ' + phone}><span aria-hidden="true">☎</span><span>Liên hệ chủ trọ <strong>{phone.replace(/^(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3')}</strong></span></a>
+}
+
 function RoomGallery({ onRequests }: { onRequests: () => void }) {
   const [rooms, setRooms] = useState<Room[]>()
   const [search, setSearch] = useState('')
@@ -498,6 +533,7 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
           <button className="ghost" onClick={() => open(room, 'details')}>Xem chi tiết</button>
           <button disabled={!room.canRequest} onClick={() => open(room, 'request')}>{room.canRequest ? 'Gửi yêu cầu xem/đặt phòng' : 'Chưa nhận yêu cầu'}</button>
         </footer>
+        <OwnerContact room={room} />
         {room.awaitingAssignment && <small>Chưa có người phụ trách tiếp nhận yêu cầu.</small>}
       </div>
     </article>)}</div>
@@ -524,10 +560,11 @@ function RoomGallery({ onRequests }: { onRequests: () => void }) {
           {selected.room.canRequest && <button onClick={() => open(selected.room, 'request')}>Gửi yêu cầu xem/đặt phòng</button>}
         </>
           : submitted ? <div><p role="status">Đã gửi yêu cầu.</p><button onClick={() => { modal.current?.close(); onRequests() }}>Xem yêu cầu của tôi</button></div>
-          : <Action title="Gửi yêu cầu" button="Gửi yêu cầu" fields={[{key:'kind',label:'Hình thức',value:'VIEW',options:[['VIEW','Đặt lịch xem'],['RENT','Đề nghị thuê']]},{key:'visitDate',label:'Ngày giờ dự kiến xem hoặc bắt đầu thuê',type:'datetime-local',min:localMinute.format(new Date()).replace(' ', 'T'),optional:true},{key:'note',label:'Lời nhắn'}]} submit={async value => {
+          : <Action title="Gửi yêu cầu" button="Gửi yêu cầu" fields={[{key:'kind',label:'Hình thức',value:'VIEW',options:[['VIEW','Đặt lịch xem'],['RENT','Đề nghị thuê']]},{key:'visitDate',label:'Ngày giờ dự kiến xem hoặc bắt đầu thuê',type:'datetime-local',min:localMinute.format(new Date()).replace(' ', 'T'),optional:true},{key:'contactPhone',label:'Số điện thoại cá nhân (để chủ trọ liên hệ)',type:'tel',pattern:'0[35789][0-9]{8}',placeholder:'Nhập số điện thoại 10 chữ số'},{key:'note',label:'Lời nhắn'}]} submit={async value => {
             await api('v10/listings/' + selected.room.id + '/bookings', '', value)
             setSubmitted(true)
           }} />}
+        <OwnerContact room={selected.room} floating />
       </>}
     </dialog>
   </section>

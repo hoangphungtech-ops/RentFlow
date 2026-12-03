@@ -14,7 +14,7 @@ const publishedListing = { listingStatus: 'PUBLISHED' } as const;
 const requestRouting = { owner: { role: 'OWNER', lockedAt: null } } as const;
 const openListing = { ...publishedListing, status: 'AVAILABLE', property: requestRouting, bookingRequests: { none: { holdFlag: 1 } } } as const;
 const catalogueSelect = {
-  property: { select: { id: true, name: true, address: true, regionCode: true, owner: { select: { role: true, lockedAt: true } } } },
+  property: { select: { id: true, name: true, address: true, regionCode: true, owner: { select: { role: true, lockedAt: true, username: true } } } },
   bookingRequests: { where: { holdFlag: 1 }, select: { id: true }, take: 1 },
 } satisfies Prisma.RoomSelect;
 const imageSelect = { id: true, alt: true, isPrimary: true } as const;
@@ -34,6 +34,7 @@ function catalogueRoom({ property, bookingRequests, ...room }: CatalogueRoom) {
   return {
     ...room, property: location, status: reserved ? 'RESERVED' : room.status,
     canRequest: room.status === 'AVAILABLE' && !reserved && routed,
+    ownerContactPhone: routed && owner?.username === 'testchutro' ? (process.env.RENTFLOW_DEMO_OWNER_CONTACT_PHONE?.trim() || null) : null,
     awaitingAssignment: room.status === 'AVAILABLE' && !reserved && !routed,
   };
 }
@@ -58,6 +59,16 @@ const requestedDate = z.union([
 
 
 const maintenanceLinks = { lease: { select: { id: true, room: { select: { roomCode: true, propertyId: true, property: { select: { name: true } } } } } } };
+
+async function withMaintenanceResults<T extends { id: string }>(tickets: T[]) {
+  const notes = await db.audit.findMany({
+    where: { action: 'MAINTENANCE_RESULT_NOTED', entityId: { in: tickets.map(ticket => ticket.id) } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { entityId: true, reason: true },
+  });
+  const latest = new Map(notes.map(note => [note.entityId, note.reason]));
+  return tickets.map(ticket => ({ ...ticket, resultNote: latest.get(ticket.id) ?? null }));
+}
 
 @Controller('auth')
 export class RentFlowRegistration {
@@ -219,7 +230,7 @@ return {
       where: { property: scope, user: { role: 'STAFF', lockedAt: null } },
       select: { propertyId: true, user: { select: { id: true, fullName: true } } },
     });
-    return { rooms, bookings: actor.role === 'STAFF' ? [] : bookings, maintenance, staff };
+    return { rooms, bookings: actor.role === 'STAFF' ? [] : bookings, maintenance: await withMaintenanceResults(maintenance), staff };
   }
 
   @Post('manager/properties/:id')
@@ -338,13 +349,13 @@ return {
       db.maintenanceRequest.findMany({ where: { userId: actor.id, lease: leaseScope(actor) }, include: maintenanceLinks, orderBy: { createdAt: 'desc' }, take: 100 }),
       db.ownerApplication.findUnique({ where: { userId: actor.id }, select: { status: true } }),
     ]);
-    return { bookings, maintenance, application };
+    return { bookings, maintenance: await withMaintenanceResults(maintenance), application };
   }
 
   @Post('listings/:id/bookings')
   async requestRoom(@Req() { actor }: SessionRequest, @Param('id', ParseUUIDPipe) roomId: string, @Body() body: unknown) {
     allow(actor, 'RENTER');
-    const data = parse(z.object({ kind: z.enum(['VIEW', 'RENT']), visitDate: requestedDate.optional(), note: label(500) }).strict(), body);
+    const data = parse(z.object({ kind: z.enum(['VIEW', 'RENT']), visitDate: requestedDate.optional(), contactPhone: z.string().trim().regex(/^0[35789][0-9]{8}$/, "Số điện thoại phải gồm 10 chữ số, đúng đầu số di động Việt Nam."), note: label(500) }).strict(), body);
     return atomic(async tx => {
       await tx.$queryRaw`SELECT id FROM Room WHERE id = ${roomId} FOR UPDATE`;
       found(await tx.room.findFirst({ where: { id: roomId, ...openListing } }));
@@ -487,13 +498,15 @@ return {
   @Post('manager/maintenance/:id')
   async maintenanceStatus(@Req() { actor }: SessionRequest, @Param('id', ParseUUIDPipe) ticketId: string, @Body() body: unknown) {
     allow(actor, 'OWNER', 'MANAGER', 'STAFF');
-    const { status } = parse(z.object({ status: z.enum(['IN_PROGRESS', 'DONE']) }).strict(), body);
+    const { status, resultNote } = parse(z.object({ status: z.enum(['IN_PROGRESS', 'DONE']), resultNote: label(255).optional() }).strict(), body);
     return atomic(async tx => {
       const row = found(await tx.maintenanceRequest.findFirst({ where: { id: ticketId, lease: leaseScope(actor), ...(actor.role === 'STAFF' ? { assigneeId: actor.id } : {}) } }));
       requireCondition(row.status === status || (row.status === 'OPEN' && status === 'IN_PROGRESS') || (row.status === 'IN_PROGRESS' && status === 'DONE'), 'Thứ tự cập nhật tiến độ không hợp lệ.');
       if (row.status === status) return row;
+      requireCondition(!resultNote || status === 'DONE', 'Chỉ ghi kết quả khi hoàn thành.');
       const result = await tx.maintenanceRequest.update({ where: { id: ticketId }, data: { status } });
       await audit(tx, actor, 'MAINTENANCE_STATUS_CHANGED', ticketId, status);
+      if (resultNote) await audit(tx, actor, 'MAINTENANCE_RESULT_NOTED', ticketId, resultNote);
       await notify(tx, row.leaseId, 'maintenance:' + ticketId + ':' + status, status === 'DONE' ? 'Yêu cầu bảo trì đã hoàn thành.' : 'Yêu cầu bảo trì đang được xử lý.');
       return result;
     });

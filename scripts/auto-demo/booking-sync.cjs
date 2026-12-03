@@ -15,14 +15,14 @@ async function waitForStatus(card, status) {
   await card.locator('[data-booking-status="' + status + '"]').waitFor()
 }
 
-async function openOwner(browser, origin, password) {
+async function openOwner(browser, origin, password, account = ownerAccount) {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } })
   const login = await context.request.post(new URL('/api/login', origin).href, {
-    headers: webHeaders, data: { identifier: ownerAccount, password },
+    headers: webHeaders, data: { identifier: account, password },
   })
-  assert(login.ok(), 'Không đăng nhập được tài khoản Chủ trọ Phùng trên QA.')
+  assert(login.ok(), 'Không đăng nhập được tài khoản chủ trọ trên QA.')
   const response = await context.request.get(new URL('/api/overview', origin).href, { headers: webHeaders })
-  assert(response.ok(), 'Không đọc được phạm vi khu trọ của Phùng.')
+  assert(response.ok(), 'Không đọc được phạm vi khu trọ của chủ trọ.')
   const overview = await response.json()
   assert.equal(overview.actor.role, 'OWNER')
   const properties = new Set(overview.properties.map(property => property.id))
@@ -47,7 +47,7 @@ async function approveOnDesktop(owner, id, origin, afterOpen, capture) {
   const card = bookingCard(page, id)
   await waitForStatus(card, 'PENDING')
   await card.scrollIntoViewIfNeeded()
-  await capture(page, 'web-phung-pending')
+  await capture(page, 'web-owner-pending')
   await afterOpen()
   const form = card.locator('form').filter({ has: page.getByRole('heading', { name: 'Duyệt yêu cầu', exact: true }) })
   await form.locator('[name=response]').fill(ownerResponse)
@@ -60,7 +60,7 @@ async function approveOnDesktop(owner, id, origin, afterOpen, capture) {
   assert.equal(approved.id, id)
   assert.equal(approved.status, 'APPROVED')
   await waitForStatus(card, 'APPROVED')
-  await capture(page, 'web-phung-approved')
+  await capture(page, 'web-owner-approved')
 }
 
 async function runBrowserSync({ browser, origin, password, page, frame, shortcut, open, login, go, api, scene, capturePage, android, verify }) {
@@ -98,6 +98,7 @@ async function runBrowserSync({ browser, origin, password, page, frame, shortcut
         await listing.getByRole('button', { name: 'Gửi yêu cầu xem/đặt phòng', exact: true }).click()
         const dialog = frame.getByRole('dialog')
         await dialog.locator('[name=kind]').selectOption('RENT')
+        await dialog.locator('[name=contactPhone]').fill('0900000000')
         await dialog.locator('[name=note]').fill(note)
         const [response] = await Promise.all([
           page.waitForResponse(res => res.url() === new URL('/api/v10/listings/' + room.id + '/bookings', origin).href && res.request().method() === 'POST'),
@@ -196,4 +197,4 @@ async function runNativeSync({ browser, origin, password, verify, capturePage })
   }
 }
 
-module.exports = { runBrowserSync, runNativeSync }
+module.exports = { runBrowserSync, runNativeSync, approveOnDesktop, bookingCard, eligibleRooms, openOwner, waitForStatus }

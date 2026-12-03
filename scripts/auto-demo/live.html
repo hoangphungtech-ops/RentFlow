@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RentFlow · Demo QA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;color:#133c32;background:#eaf3ef;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+button,select{font:inherit;color:inherit;border:1px solid #94b7ac;border-radius:7px;background:#fff;padding:8px 11px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid #258067;outline-offset:2px}
+button[aria-pressed=true]{background:#12654f;color:#fff;border-color:#12654f}header{display:flex;align-items:center;gap:12px;padding:9px 14px;background:white;border-bottom:1px solid #c8ddd5;flex-wrap:wrap}
+.brand{font-size:19px;font-weight:750;margin-right:5px}nav{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.controls{margin-left:auto;display:flex;gap:6px}
+main{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);min-height:0}
+section{min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:#f8fbf9}section:fullscreen{width:100%;height:100%}
+.pane-header{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid #d4e4df;background:white;min-height:45px}
+.pane-header strong{margin-right:auto}.pane-header button,.pane-header select{padding:5px 8px}
+#mobile{border-right:1px solid #c8ddd5}.well{overflow:hidden;display:grid;place-items:center;padding:8px;background:#e2efe9}
+#footprint{position:relative}#device{transform-origin:top left;position:absolute;top:0;left:0;border:7px solid #13392f;border-radius:32px;overflow:hidden;background:white;box-shadow:0 7px 24px #233d3544}
+iframe{display:block;border:0;background:white}#device iframe{position:absolute;top:0;left:0}
+#desktop-stage{position:relative;overflow:hidden}#desktop-stage iframe{position:absolute;inset:0;transform-origin:top left}#desktop-stage iframe[hidden]{display:none}
+@media(max-width:880px){header{gap:6px}nav button{padding:5px}.brand{font-size:16px}.pane-header{font-size:12px}.controls{margin-left:0}}
+.demo-pointer{position:fixed;top:0;left:0;z-index:9999;pointer-events:none;width:22px;height:26px;filter:drop-shadow(0 1px 2px #142a21);visibility:hidden}
+.demo-touch{position:fixed;pointer-events:none;z-index:9998;width:32px;height:32px;border:3px solid #138366;border-radius:50%;translate:-50% -50%;animation:touch .55s ease-out both}
+@keyframes touch{from{scale:.55;opacity:1}to{scale:1.6;opacity:0}}
+</style>
+<header><span class="brand">RentFlow · QA</span><nav aria-label="Vai trò Web Desktop"></nav><div class="controls"><button id="pause" type="button">Tạm dừng</button></div></header>
+<main>
+<section id="mobile" aria-label="Người thuê trên điện thoại">
+<div class="pane-header"><strong>Người thuê</strong><select id="mode" aria-label="Khung điện thoại"><option value="ios">iPhone</option><option value="android">Android</option></select><button type="button" data-full="mobile">Toàn màn hình điện thoại</button></div>
+<div class="well"><div id="footprint"><div id="device"><iframe name="mobile-user" title="RentFlow người thuê" src="/login"></iframe></div></div></div>
+</section>
+<section id="desktop" aria-label="RentFlow Web Desktop">
+<div class="pane-header"><strong id="desk-title">Web Desktop</strong><button type="button" id="refresh">Tải lại Web</button><button type="button" data-full="desktop">Toàn màn hình Web</button></div>
+<div id="desktop-stage"></div>
+</section>
+</main>
+<svg class="demo-pointer" aria-hidden="true" viewBox="0 0 22 26"><path fill="#fff" stroke="#143c32" stroke-width="2" d="M2 2v19l6-5 4 8 4-2-4-8h8Z"/></svg>
+<script>
+const names={user:'Người thuê',owner:'Chủ trọ',manager:'Quản lý',staff:'Nhân viên',accountant:'Kế toán',admin:'Admin'};
+const dimensions={ios:[390,844],android:[412,915]};
+const nav=document.querySelector('nav'), desktop=document.querySelector('#desktop-stage'), well=document.querySelector('.well');
+const pause=document.querySelector('#pause'), mode=document.querySelector('#mode');
+let startedAt=performance.now(), pausedAt=null, pausedTime=0, active=null, resumeRole=null, running=false, finished=false;
+function elapsed(){return (pausedAt??performance.now())-startedAt-pausedTime}
+function fit(){
+ const [w,h]=dimensions[mode.value];
+ const scale=Math.min((well.clientWidth-16)/(w+14),(well.clientHeight-16)/(h+14),1.35);
+ const frame=document.querySelector('#device iframe');
+ frame.width=w;frame.height=h;
+ Object.assign(document.querySelector('#device').style,{width:(w+14)+'px',height:(h+14)+'px',transform:'scale('+Math.max(0,scale)+')'});
+ Object.assign(document.querySelector('#footprint').style,{width:(w+14)*scale+'px',height:(h+14)*scale+'px'});
+}
+function fitDesktop(){
+ const viewWidth=Math.max(1100,desktop.clientWidth), scale=desktop.clientWidth/viewWidth;
+ if(!scale)return;
+ for(const frame of desktop.querySelectorAll('iframe')){
+  Object.assign(frame.style,{width:viewWidth+'px',height:desktop.clientHeight/scale+'px',transform:'scale('+scale+')'});
+ }
+}
+function selectRole(role){
+ if(!Object.hasOwn(names,role))throw Error('Unknown role');
+ active=role;
+ let selected=desktop.querySelector('[name="desk-'+role+'"]');
+ if(!selected){
+  selected=document.createElement('iframe');selected.name='desk-'+role;selected.title='Web Desktop · '+names[role];selected.src='/'+role+'/dashboard';desktop.append(selected);
+ }
+ for(const frame of desktop.querySelectorAll('iframe'))frame.hidden=frame!==selected;
+ fitDesktop();
+ for(const button of nav.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.role===role));
+ document.querySelector('#desk-title').textContent='Web Desktop · '+names[role];
+}
+for(const [role,label] of Object.entries(names)){
+ const button=document.createElement('button');button.type='button';button.dataset.role=role;button.textContent=label;
+ button.addEventListener('click',()=>{if(!running||pausedAt!==null||button.dataset.automated==='true')selectRole(role)});nav.append(button);
+}
+mode.addEventListener('change',fit);
+new ResizeObserver(fit).observe(well);
+new ResizeObserver(fitDesktop).observe(desktop);
+function setPaused(state){
+ if(finished || (pausedAt!==null)===state)return;
+ if(state){
+  pausedAt=performance.now();pause.textContent='Tiếp tục';document.documentElement.dataset.paused='true';
+ }else{
+  pausedTime+=performance.now()-pausedAt;pausedAt=null;pause.textContent='Tạm dừng';document.documentElement.dataset.paused='false';
+  if(resumeRole){selectRole(resumeRole);resumeRole=null}
+ }
+}
+pause.addEventListener('click',()=>{if(pausedAt===null)resumeRole=active;setPaused(pausedAt===null)});
+document.querySelector('#refresh').addEventListener('click',()=>{const frame=desktop.querySelector('[name="desk-'+active+'"]');if(frame)frame.src=frame.getAttribute('src')});
+for(const button of document.querySelectorAll('[data-full]'))button.addEventListener('click',async()=>{
+ const target=document.getElementById(button.dataset.full);
+ if(document.fullscreenElement)await document.exitFullscreen();
+ else {if(running&&pausedAt===null){resumeRole=active;setPaused(true)}await target.requestFullscreen()}
+});
+window.rentflowLive={selectRole,elapsed,start(){startedAt=performance.now();pausedTime=0;pausedAt=null;running=true},finish(){finished=true;running=false;pause.hidden=true}};
+</script>
+</html>
+

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const { readFile, mkdir } = require('node:fs/promises')
+const { readFile, mkdir, writeFile } = require('node:fs/promises')
+const { appendFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 
@@ -21,6 +22,8 @@ function loadPlaywright() {
 const { runBrowserSync, runNativeSync } = require('./booking-sync.cjs')
 const verify = process.argv.includes('--verify')
 const tour = process.argv.includes('--tour')
+const final = process.argv.includes('--final')
+const live = process.argv.includes('--live')
 const android = process.argv.includes('--android')
 const native = process.argv.includes('--native')
 const index = process.argv.indexOf('--evidence')
@@ -37,19 +40,34 @@ assert(password, 'Set DEMO_PASSWORD or run the PowerShell launcher to enter it.'
 async function main() {
   const { chromium } = loadPlaywright()
   const html = await readFile(join(__dirname, 'phone.html'), 'utf8')
-  if (evidence) await mkdir(evidence, { recursive: true })
+  if (evidence) {
+    await mkdir(evidence, { recursive: true })
+    if (live) {
+      const logfile = join(evidence, 'demo.log')
+      await writeFile(logfile, '')
+      for (const method of ['log', 'error']) {
+        const output = console[method].bind(console)
+        console[method] = (...args) => {
+          output(...args)
+          appendFileSync(logfile, args.map(String).join(' ') + '\n')
+        }
+      }
+    }
+  }
   const browser = await chromium.launch({
-    channel: 'msedge', headless: verify, args: ['--mute-audio', '--window-size=1440,1000'],
+    channel: 'msedge', headless: verify, args: ['--mute-audio', ...(live ? ['--start-fullscreen'] : ['--window-size=1440,1000'])],
   })
   async function capturePage(page, name) {
     if (evidence) await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' })
   }
+  let leaveOpen = false
+  let board
   try {
     if (native) {
       await runNativeSync({ browser, origin, password, verify, capturePage })
       return
     }
-    const page = await browser.newPage({ viewport: verify ? { width: 1366, height: 900 } : null })
+    const page = await browser.newPage({ viewport: verify ? { width: 1440, height: 900 } : null, serviceWorkers: 'block' })
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     page.on('response', response => {
@@ -64,8 +82,9 @@ async function main() {
     })
     await page.route(url => url.origin === origin.origin && url.pathname === '/login' && url.searchParams.has('password'),
       route => route.abort())
+    if (live) await page.route(url => url.pathname === '/login' && url.searchParams.has('password'), route => route.abort())
     await page.route(shellUrl, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }))
-    await page.goto(shellUrl)
+    if (!live) await page.goto(shellUrl)
     const frame = page.frameLocator('iframe')
     const device = page.locator('.device')
     const icon = page.getByRole('button', { name: 'RentFlow', exact: true })
@@ -73,11 +92,11 @@ async function main() {
     const menu = frame.getByRole('navigation', { name: 'Quản lý', exact: true })
     const start = performance.now()
 
-    async function scene(label, end, act) {
+    async function scene(label, end, act, clock = start) {
       await act()
       assert.deepEqual(errors, [])
-      console.log('PASS', label)
-      if (!verify) await delay(Math.max(0, end * 1000 - (performance.now() - start)))
+      console.log('PASS', label, ((performance.now() - clock) / 1000).toFixed(2) + 's')
+      if (!verify) await delay(Math.max(0, end * 1000 - (performance.now() - clock)))
     }
     async function capture(name) {
       if (evidence) await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' })
@@ -129,7 +148,7 @@ async function main() {
       await menu.getByRole('button', { name: label, exact: true }).click()
     }
     async function api(path) {
-      return frame.locator('body').evaluate(async (_, path) => {
+      return (live ? page.frameLocator('iframe[name=mobile-user]') : frame).locator('body').evaluate(async (_, path) => {
         const response = await fetch('/api/' + path, { headers: { 'X-RentFlow-Web': '1' } })
         if (!response.ok) throw new Error(path + ' ' + response.status)
         return response.json()
@@ -153,6 +172,15 @@ async function main() {
       await qr.waitFor()
     }
 
+    if (final || live) {
+      board = live ? require('./live.cjs')(page, origin, verify) : null
+      await require('./final-demo.cjs')({ browser, origin, password, page, frame: board?.phone ?? frame, home, open, login, logout,
+        go: board?.go ?? go, api, scene, hold: board?.hold ?? hold, capturePage, verify, board })
+      leaveOpen = !verify && process.env.RENTFLOW_DEMO_REPEAT_FIRST !== '1'
+      if (live && !verify && !leaveOpen) await delay(4500)
+      if (leaveOpen && browser.isConnected()) await new Promise(resolve => browser.once('disconnected', resolve))
+      return
+    }
     if (!tour) {
       await runBrowserSync({ browser, origin, password, page, frame, shortcut: home, open, login, go, api, scene, capturePage, android, verify })
       return
@@ -272,7 +300,8 @@ async function main() {
     }
     await scene('Android returns to Home', 300, () => home('android'))
   } finally {
-    await browser.close()
+    board?.close()
+    if (!leaveOpen) await browser.close()
   }
 }
 

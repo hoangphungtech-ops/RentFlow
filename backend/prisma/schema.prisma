@@ -498,6 +498,7 @@ model BookingRequest {
   userId String @db.Char(36)
   kind String @db.VarChar(12)
   note String @db.VarChar(500)
+  contactPhone String? @db.VarChar(20)
   visitDate DateTime?
   reviewResponse String? @db.VarChar(500)
   rejectionReason String? @db.VarChar(500)

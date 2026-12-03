@@ -20,7 +20,7 @@ export async function api<T>(path: string, token = '', body?: object, method?: s
 }
 
 type Option = [string, string]
-export type Field = { key: string; label: string; type?: string; options?: Option[]; optional?: boolean; value?: string; multiple?: boolean; pattern?: string; placeholder?: string; step?: string; min?: string }
+export type Field = { key: string; label: string; type?: string; options?: Option[]; optional?: boolean; value?: string; multiple?: boolean; pattern?: string; placeholder?: string; step?: string; min?: string; maxLength?: number }
 export const field = (key: string, label: string, type = 'text', optional = false): Field => ({ key, label, type, optional })
 export const select = (key: string, label: string, options: Option[], optional = false, multiple = false): Field => ({ key, label, options, optional, multiple })
 
@@ -59,7 +59,7 @@ export function Action({ title, fields = [], submit, button, extra }: {
         {!item.multiple && <option value="">Chọn</option>}
         {item.options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select> : <input disabled={busy} name={item.key} type={item.type} min={item.min ?? (item.type === 'number' ? 0 : undefined)}
-        step={item.step ?? (item.type === 'number' ? 'any' : undefined)} required={!item.optional} pattern={item.pattern} defaultValue={item.value} placeholder={item.placeholder} />}
+        step={item.step ?? (item.type === 'number' ? 'any' : undefined)} required={!item.optional} pattern={item.pattern} defaultValue={item.value} placeholder={item.placeholder} maxLength={item.maxLength} />}
     </label>)}</div>
     {extra}<button disabled={busy}>{busy ? 'Đang gửi…' : button ?? 'Lưu'}</button>
     {feedback && <p role={failed ? 'alert' : 'status'} className={failed ? 'error' : 'feedback'}>{feedback}</p>}

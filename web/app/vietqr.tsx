@@ -99,7 +99,7 @@ export function VietQrBox({ payment, roomCode, billingPeriod }: {
           <p>Không tạo được mã QR.</p>
         )}
       </div>
-      <div className="vietqr-info">
+      <div className="vietqr-info" aria-label="Thông tin người nhận và số tiền">
         <h4>Chuyển khoản nhanh VietQR (NAPAS 247)</h4>
         <p><strong>Ngân hàng:</strong> {bankNames.get(bankBin) ?? bankBin}</p>
         <p>
@@ -109,7 +109,7 @@ export function VietQrBox({ payment, roomCode, billingPeriod }: {
           </button>
         </p>
         {bankAccountName && <p><strong>Chủ tài khoản:</strong> {bankAccountName}{bankNameVerified === false && ' (chưa xác minh tên ngân hàng)'}</p>}
-        <p><strong>Số tiền cần chuyển:</strong> <strong>{moneyText}</strong>{' '}
+        <p className="vietqr-amount"><strong>Số tiền cần chuyển:</strong> <strong>{moneyText}</strong>{' '}
           <button type="button" className="ghost no-print" onClick={() => copyText('AMOUNT', String(amount))}>
             {copied === 'AMOUNT' ? 'Đã chép' : 'Chép số tiền'}
           </button>

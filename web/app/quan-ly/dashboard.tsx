@@ -100,7 +100,7 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
   const [busy, setBusy] = useState(false)
   const paymentRequest = useRef(new Map<string, string>())
   const ledgerRef = useRef<HTMLElement>(null)
-  const scrollTarget = useRef<{ invoiceId?: string } | null>(null)
+  const scrollTarget = useRef<{ invoiceId?: string; qr?: boolean } | null>(null)
   async function refresh() {
     setBusy(true)
     try {
@@ -121,15 +121,15 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
   }, [])
   useEffect(() => {
     if (ledger && scrollTarget.current) {
-      const { invoiceId } = scrollTarget.current
+      const { invoiceId, qr } = scrollTarget.current
       scrollTarget.current = null
       const invoice = invoiceId ? document.getElementById('invoice-' + invoiceId) : null
-      const target = invoice ?? ledgerRef.current
+      const target = (qr ? invoice?.querySelector('.vietqr-box') : null) ?? invoice ?? ledgerRef.current
       target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
   }, [ledger])
-  async function open(id: string, jump = false, invoiceId?: string, expandPayments = false) {
-    scrollTarget.current = jump ? { invoiceId } : null
+  async function open(id: string, jump = false, invoiceId?: string, expandPayments = false, qr = false) {
+    scrollTarget.current = jump ? { invoiceId, qr } : null
     setLedger(undefined); setCurrent(id); setBusy(true); setError(''); setNotice(''); setPrintId('')
     setExpandedInvoiceId(expandPayments ? invoiceId ?? '' : '')
     try { setLedger(await api<Ledger>('leases/' + id + '/ledger', token)) }
@@ -308,7 +308,10 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
         {portal === 'user' && tab === 'Hóa đơn & thanh toán' && latestInvoice && <section className="renter-invoice-summary">
           <div><h2>Kỳ {latestInvoice.billingPeriod}</h2><InvoiceBadge status={invoiceStatus(latestInvoice, latestInvoice._count.payments > 0)} /></div>
           <strong>{vnd(invoiceBalance(latestInvoice))}</strong><p>Hạn thanh toán {date(latestInvoice.dueDate)}</p>
-          <button className="ghost" onClick={() => open(latestInvoice.leaseId, true, latestInvoice.id, true)}>Xem chi tiết từng khoản</button>
+          <div className="payment-doc-actions">
+            {invoiceBalance(latestInvoice) > 0 && <button type="button" onClick={() => open(latestInvoice.leaseId, true, latestInvoice.id, true, true)}>Thanh toán VietQR</button>}
+            <button type="button" className="ghost" onClick={() => open(latestInvoice.leaseId, true, latestInvoice.id, true)}>Xem chi tiết từng khoản</button>
+          </div>
         </section>}
         {tab === 'Hóa đơn & thanh toán' && <section aria-label="Bảng kê hóa đơn">
           <h2>Bảng kê hóa đơn</h2>
@@ -321,7 +324,11 @@ export default function Dashboard({ portal }: { portal?: 'user' | 'manager' | 'o
             return <tr id={'invoice-row-' + invoice.id} key={invoice.id}><th scope="row">{lease?.room.roomCode} · {invoice.billingPeriod}</th>
               <td data-label="Tổng tiền">{vnd(invoice.totalAmount)}</td><td data-label="Đã thu">{vnd(invoice.paidAmount)}</td>
               <td data-label="Còn nợ">{vnd(invoiceBalance(invoice))}</td><td data-label="Trạng thái"><InvoiceBadge status={invoice.status} /></td>
-              <td className="invoice-row-action"><button type="button" className="ghost" onClick={() => open(invoice.leaseId, true, invoice.id)}>Xem sổ</button></td>
+              <td className="invoice-row-action">
+                {renter && invoice.status !== 'CANCELLED' && invoiceBalance(invoice) > 0 &&
+                  <button type="button" onClick={() => open(invoice.leaseId, true, invoice.id, true, true)}>VietQR</button>}
+                <button type="button" className="ghost" onClick={() => open(invoice.leaseId, true, invoice.id)}>Xem sổ</button>
+              </td>
             </tr>
           })}</tbody></table></div> : <p>Chưa có hóa đơn.</p>}
         </section>}

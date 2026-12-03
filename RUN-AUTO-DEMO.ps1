@@ -2,12 +2,16 @@
 param(
     [string]$Origin = $(if ($env:RENTFLOW_DEMO_ORIGIN) { $env:RENTFLOW_DEMO_ORIGIN } else { 'http://127.0.0.1:32516' }),
     [switch]$Verify,
+    [switch]$Final,
+    [switch]$Live,
     [switch]$Android,
     [switch]$Native,
     [switch]$Tour,
+    [switch]$LiveTwice,
     [string]$EvidenceDirectory
 )
 $ErrorActionPreference = 'Stop'
+if ($LiveTwice) { $Live = $true }
 $node = (Get-Command node -ErrorAction Stop).Source
 $credential = Join-Path $env:LOCALAPPDATA 'RentFlow/demo-password.dpapi'
 
@@ -41,6 +45,8 @@ if (-not (Test-RentFlowHealth)) {
     if (-not (Test-RentFlowHealth)) { throw 'RentFlow QA did not become healthy.' }
 }
 
+if ($Live -and ($Final -or $Native -or $Tour -or $Android)) { throw 'Use -Live by itself or with -Verify.' }
+if ($Final -and ($Native -or $Tour -or $Android)) { throw 'Use -Final by itself or with -Verify.' }
 if (($Native -and ($Tour -or $Android -or $Verify)) -or ($Tour -and $Android)) {
     throw 'Use -Native by itself, or use -Android or -Tour for the browser demo.'
 }
@@ -57,7 +63,16 @@ if (-not $Tour) {
 }
 $env:RENTFLOW_DEMO_ORIGIN = $Origin
 $passwordFromLocalStore = -not $env:DEMO_PASSWORD
+$liveLock = $null
+$ownsLiveLock = $false
 try {
+    if ($Live) {
+        $liveLock = New-Object System.Threading.Mutex($false, 'Local\RentFlow.LiveDemo.QA32516')
+        try { $ownsLiveLock = $liveLock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $ownsLiveLock = $true }
+        if (-not $ownsLiveLock) { throw 'A RentFlow Live demo is already open.' }
+        $freeMiB = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
+        Write-Host "Free physical RAM before launching Edge: $freeMiB MiB"
+    }
     if ($passwordFromLocalStore) {
         $secret = if (Test-Path -LiteralPath $credential) {
             (Get-Content -LiteralPath $credential -Raw).Trim() | ConvertTo-SecureString
@@ -69,14 +84,28 @@ try {
     }
     $arguments = @((Join-Path $PSScriptRoot 'scripts/auto-demo/run-auto-demo.cjs'))
     if ($Verify) { $arguments += '--verify' }
+    if ($Final) { $arguments += '--final' }
+    if ($Live) { $arguments += '--live' }
     if ($Android) { $arguments += '--android' }
     if ($Native) { $arguments += '--native' }
     if ($Tour) { $arguments += '--tour' }
-    if ($EvidenceDirectory) { $arguments += @('--evidence', $EvidenceDirectory) }
-    & $node @arguments
-    if ($LASTEXITCODE -ne 0) { throw "RentFlow automatic demo failed (exit $LASTEXITCODE)." }
+    $runs = if ($LiveTwice) { 2 } else { 1 }
+    for ($run = 1; $run -le $runs; $run++) {
+        if ($run -lt $runs) { $env:RENTFLOW_DEMO_REPEAT_FIRST = '1' }
+        else { Remove-Item Env:RENTFLOW_DEMO_REPEAT_FIRST -ErrorAction SilentlyContinue }
+        $runArguments = $arguments
+        if ($EvidenceDirectory) {
+            $destination = if ($LiveTwice) { Join-Path $EvidenceDirectory "run-$run" } else { $EvidenceDirectory }
+            $runArguments += @('--evidence', $destination)
+        }
+        & $node @runArguments
+        if ($LASTEXITCODE -ne 0) { throw "RentFlow automatic demo failed in run $run (exit $LASTEXITCODE)." }
+    }
 }
 finally {
+    Remove-Item Env:RENTFLOW_DEMO_REPEAT_FIRST -ErrorAction SilentlyContinue
+    if ($ownsLiveLock) { $liveLock.ReleaseMutex() }
+    if ($liveLock) { $liveLock.Dispose() }
     if ($passwordFromLocalStore) { Remove-Item Env:DEMO_PASSWORD -ErrorAction SilentlyContinue }
     Remove-Item Env:RENTFLOW_QA_VERIFIED -ErrorAction SilentlyContinue
 }
