@@ -26,3 +26,15 @@ Web mở tại [127.0.0.1:32512](http://127.0.0.1:32512/login). Đăng nhập b�
 - [Hướng dẫn LAN](docs/MOBILE-LAN-DEMO.md)
 - [Triển khai production](docs/production/DEPLOYMENT_GUIDE.md)
 - [Sao lưu và phục hồi](docs/production/BACKUP_RESTORE.md)
+
+## Đóng góp cá nhân & minh chứng
+
+Thành viên phát triển chính, phối hợp nhóm tích hợp các chức năng quản lý phòng, phân quyền, yêu cầu thuê và quy trình duyệt; chuẩn bị bàn giao Docker và kịch bản QA. [PR #7 – Release RentFlow v1.0.0-final](https://github.com/hoangphungtech-ops/RentFlow/pull/7) đã merge, bảo toàn dữ liệu riêng và các chức năng nghiệm thu.
+
+## Kiểm thử lại
+
+- Chạy `TEST-RENTFLOW.ps1` với stack demo local đang hoạt động và biến `DEMO_PASSWORD` được cấu hình riêng.
+- [Hướng dẫn demo tự động](DEMO-START.md): mô phỏng gửi yêu cầu thuê, duyệt bằng tài khoản chủ trọ và đối chiếu trạng thái; hỗ trợ lưu ảnh bằng `-Verify -EvidenceDirectory <folder>` trên QA.
+- Backend có `npm test` / `npm run test:accounts`; Web có `npm test` (cần cấu hình môi trường và hệ thống local phù hợp).
+
+Chỉ sử dụng dữ liệu demo trên môi trường QA được phép. Không công khai thông tin người thuê, địa chỉ riêng, mật khẩu hay bản sao lưu. Số liệu kiểm thử và ảnh mới sẽ được bổ sung sau khi chạy lại; không coi danh sách ca kiểm thử là bằng chứng tất cả đã đạt.
